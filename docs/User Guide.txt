@@ -137,7 +137,8 @@ missing data. Save before quitting. History stays in memory.
 
 Look for the blue lightning bolt near the clock or in the overflow
 menu. Hover for battery level, power and test progress. Left-click
-or right-click for Overview, History, CSV export and Settings.
+to open the window. Right-click for Overview, History, CSV export
+and Settings.
 
 Start with Windows launches the monitor silently at sign-in. Close to
 tray keeps sampling after you close the window. Both are on for new

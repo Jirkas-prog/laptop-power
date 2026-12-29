@@ -10,6 +10,7 @@ using System;
 using System.Runtime.InteropServices;
 using System.Text;
 public static class PowerTest {
+    [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hwnd,int cmd);
     [StructLayout(LayoutKind.Sequential)] struct GuiInfo {
         public int size, flags;
         public IntPtr active, focus, capture, menuOwner, moveSize, caret;
@@ -55,7 +56,12 @@ public static class PowerTest {
 }
 '@
 function Test-PowerTray {
-    foreach ($click in 0x202,0x205) {
+    $null=[PowerTest]::ShowWindow($hwnd,0)
+    if ([PowerTest]::IsWindowVisible($hwnd)) {throw 'Expected hidden preview'}
+    $null=[PowerTest]::PostMessageW($hwnd,0x8001,1,0x202)
+    for ($i=0; $i -lt 50 -and ![PowerTest]::IsWindowVisible($hwnd); $i++) { Start-Sleep -Milliseconds 40 }
+    if (![PowerTest]::IsWindowVisible($hwnd) -or [PowerTest]::MenuOpen($hwnd)) {throw 'Left click did not restore the window'}
+    foreach ($click in 0x205,0x7b) {
         $null=[PowerTest]::PostMessageW($hwnd,0x8001,1,$click)
         for ($i=0; $i -lt 50 -and ![PowerTest]::MenuOpen($hwnd); $i++) { Start-Sleep -Milliseconds 40 }
         if (![PowerTest]::MenuOpen($hwnd)) { throw "Tray menu did not open ($click)" }
