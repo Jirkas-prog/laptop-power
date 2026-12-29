@@ -8,12 +8,12 @@
       "description": "Porovnejte odběr z baterie při dvou činnostech, sledujte odhad výdrže a exportujte měření do CSV. Dostupnost údajů závisí na senzorech. Instalace přes MSI pro Windows x64.",
       "descriptionEn": "Compare battery draw across two workloads, track estimated runtime and export measurements to CSV. Readings depend on available sensors. Installs via MSI for Windows x64.",
       "category": "pc",
-      "version": "2.2.1",
+      "version": "2.3.0",
       "kind": "link",
       "repository": "https://github.com/Jirkas-prog/laptop-power",
-      "url": "https://github.com/Jirkas-prog/laptop-power/releases/download/v2.2.1/LaptopPower-2.2.1-x64.msi",
-      "sha256": "26ee8c41a76eb237968279725b55d253f65e35641b95c533b9d72a584c052a4c",
-      "installUrl": "https://github.com/Jirkas-prog/laptop-power/releases/tag/v2.2.1",
+      "url": "https://github.com/Jirkas-prog/laptop-power/releases/download/v2.3.0/LaptopPower-2.3.0-x64.msi",
+      "sha256": "b020646f60ac088528ace9ae09f4e87bbed8c59d7611af2acd6da136021a6f25",
+      "installUrl": "https://github.com/Jirkas-prog/laptop-power/releases/tag/v2.3.0",
       "iconUrl": "https://raw.githubusercontent.com/Jirkas-prog/laptop-power/main/store/laptop-power/icon.png",
       "screenshotUrl": "https://raw.githubusercontent.com/Jirkas-prog/laptop-power/main/store/laptop-power/preview.jpg"
     }
