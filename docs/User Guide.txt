@@ -1,0 +1,158 @@
+LAPTOP POWER     /     2.2                              Windows x64
+===================================================================
+
+A quick way to answer one question
+How much battery power does this change save?
+
+01   Compare saved tests
+-------------------------------------------------------------------
+Open Compare. Pick a duration of 1, 3, 5, 15, 30 or 60 minutes.
+
+  1. Select Start test. Enter a short name such as Brightness 80%.
+  2. Run a repeatable task. You can minimize the window. Results save
+     locally when the timer finishes. The first result becomes A.
+  3. Change one setting. Let the workload settle. Repeat with the same
+     duration and a different name. The new result becomes B.
+  4. Read the change from A to B. Lower watts mean less power. CPU and
+     GPU changes are in percentage points. Swap A / B reverses the sign.
+
+On battery, the estimate applies the same full charge to both workloads.
+It uses B's full capacity when available, then A's. Actual runtime can
+change with workload. On external power only the chip is compared.
+A battery result and an external-power result cannot be compared.
+
+Save last captures the most recent complete interval from live history.
+Add CSV creates a named result from a session of at least 30 seconds.
+Both need one power source and continuous primary readings. A missing
+reading or a gap over 16 seconds stops a timed test. Cancel test discards
+a run. Saved results are unaffected.
+
+Open A or B to select, rename or delete a result. Changing the selection
+keeps earlier results. Export tests writes the entire library as a CSV
+report. Keep the original session CSV if you need to reopen the graph.
+
+02   Quick comparison on Overview
+-------------------------------------------------------------------
+  1. Unplug the charger. Keep screen brightness and workload steady.
+  2. Wait for 180 seconds of continuous readings on Overview.
+  3. Choose Save baseline. The first three-minute mean becomes A.
+  4. Change one thing, such as screen brightness or a background app.
+     Give the workload time to settle, then wait three minutes.
+  5. Read B and the difference. A negative change means lower draw.
+     B keeps updating. Choose Clear baseline to start over.
+
+Example    A = 10 W     B = 8 W     Change = -2 W
+At the same load for one hour, the difference would be 2 Wh.
+
+On external power, the comparison uses chip power. Battery charging
+is a separate flow. To measure total power at the wall, use a meter.
+Switching between battery and external power restarts the averaging
+window. Return to the original source or clear the baseline.
+
+03   Read the overview
+-------------------------------------------------------------------
+  W       Power at the time of the reading.
+  Wh      Energy. Remaining charge and full capacity appear together.
+  APU     Package reading from a supported energy meter. It can include
+          CPU cores and graphics, so avoid adding the values together.
+  GPU     Utilization of the busiest reported engine. Separate GPU
+          power is available only when the hardware exposes it.
+  Drives  Busy time, read rate and write rate. MB/s uses decimal MB.
+
+A dash means no valid reading. Some counters need a second sample.
+On battery, the runtime estimate appears after 30 seconds. It divides
+remaining energy by average draw over the last three minutes or the
+shorter uninterrupted interval available. Workload changes affect it.
+
+04   Find busy apps
+-------------------------------------------------------------------
+Open Apps and let Windows collect two readings. Click CPU, GPU or I/O
+to put the busiest programs first. Processes using the same executable
+name share a row. The count shows how many are being measured.
+
+Current shows the latest interval. The 1-minute average smooths short
+bursts. Observed shows the available time, which can be less than a
+minute after opening the tab. Use the arrows to see more rows.
+
+CPU is a share of the machine's total logical processor capacity.
+GPU shows each program's busiest engine. A dash means no valid counter.
+I/O combines data transfers involving files, the network and devices.
+Its bar is relative to the busiest program. These indicators help you
+choose what to test. Use Overview to measure a change in battery draw.
+
+Program names stay in this view. Switching tabs or hiding the window
+clears the list and the short history. Session exports omit names.
+Apps requires the Windows Process V2 performance counters.
+
+05   Explore History
+-------------------------------------------------------------------
+Select a metric and a range from three minutes to six hours. The plot
+ends at the most recent reading. Short time labels use minutes and
+seconds. The summary shows a weighted mean and sampled extrema. Power
+series also show energy integrated over the observed intervals.
+
+Missing readings and gaps over 16 seconds break the line. Observed
+time shows how much of the range contributed to the integral. The
+battery footer lists reported cycles, full and design capacity.
+
+Click a point to inspect its time, CPU, GPU, chip power and source.
+Find peak selects the highest recorded sample for this range. If several
+samples tie, the latest wins. Clear selection returns to the summary.
+The graph leaves gaps where a measurement is unavailable.
+
+Choose Open CSV to review a session saved by version 1.2 or 2.0 to 2.2.
+All fits the entire file. Other ranges end at the last saved sample.
+A filename and the Back to live button identify the recording. The
+live session continues in the background. Opening a file leaves your
+live range, baseline and readings intact. Back to live closes the file.
+
+Use the original UTF-8 session export. Test and SSD reports do not contain a
+timeline. The reader accepts up to six hours, 20,000 rows and 16 MB.
+New files include elapsed seconds to preserve the sampling intervals.
+For older files with duplicate times, the latest reading is used.
+
+06   Inspect SSD states
+-------------------------------------------------------------------
+Select a drive. D0 is active and D3 is low power. D states are sampled
+at the configured interval, so short transitions can be missed.
+Unknown includes time without reliable observations.
+
+Start F as admin requests Windows approval for a separate, local
+StorPort trace. Use it when investigating NVMe power transitions.
+The tracker prefers controller notifications when available, otherwise
+it uses drive notifications. A quiet driver may report no changes.
+Time before the first notification stays unknown. F numbers depend
+on the device. Neither an F state nor busy time tells you SSD watts.
+
+Stop F tracking ends the trace and keeps its totals for inspection.
+Starting again clears F totals. Reset timers clears state totals for
+all drives. Sample history and the comparison remain available.
+
+07   Save results and manage the tray
+-------------------------------------------------------------------
+Export CSV saves the rolling session history in UTF-8. On SSD states
+it saves state durations instead. The tray menu always exports the
+session. Files use semicolons and a decimal point. Blank values mean
+missing data. Save before quitting. History stays in memory.
+
+Minimize, press Escape or choose Hide to tray to continue monitoring.
+On battery the tray icon shows rounded watts. Hover for details.
+Click to reopen. Right-click for shortcuts and Exit.
+
+Settings offers Czech and English, four themes and a sampling interval.
+Auto samples every five seconds in the window and every ten seconds
+in the tray. Fixed intervals stay the same in both places. Start with
+Windows and Close to tray are independent, optional settings.
+
+Resource Monitor and HWiNFO64 open separately. The HWiNFO64 button
+is available when a supported local installation is detected.
+
+08   Local files
+-------------------------------------------------------------------
+Program     %LOCALAPPDATA%\Programs\LaptopPower
+Settings    %LOCALAPPDATA%\LaptopPower\settings.json
+Saved tests %LOCALAPPDATA%\LaptopPower\tests.json
+Exports     The location you choose in the save dialog
+
+Use Windows Installed apps to remove Laptop Power. Exported files and
+saved tests and settings remain available. No network service is required.

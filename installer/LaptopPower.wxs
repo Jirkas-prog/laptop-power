@@ -1,0 +1,37 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="Laptop Power" Manufacturer="Jirkas-prog" Version="2.2.1"
+           UpgradeCode="CB492732-E2C1-457A-9040-404B8B7DF5A0" Scope="perUser"
+           Language="1033" Codepage="1250" InstallerVersion="500">
+    <MajorUpgrade IgnoreLanguage="yes" DowngradeErrorMessage="A newer version of Laptop Power is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <Icon Id="Power.ico" SourceFile="build\app.ico" />
+    <Property Id="ARPPRODUCTICON" Value="Power.ico" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+
+    <StandardDirectory Id="DesktopFolder" />
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="Programs" Name="Programs">
+        <Directory Id="INSTALLDIR" Name="LaptopPower">
+          <Component Id="Application" Guid="BBD21124-85D7-44AF-B1ED-76CD6F51AF7D">
+            <File Id="PowerExe" Name="LaptopPower.exe" Source="$(var.AppExe)" KeyPath="no"/>
+            <RegistryValue Root="HKCU" Key="Software\LaptopPower" Name="Installed"
+                           Type="integer" Value="1" KeyPath="yes" />
+            <File Id="UserGuide" Name="User Guide.txt" Source="docs\User Guide.txt" />
+            <Shortcut Id="StartLink" Directory="ProgramMenuFolder" Name="Spotřeba notebooku"
+                      Target="[#PowerExe]" WorkingDirectory="INSTALLDIR" Icon="Power.ico" />
+            <Shortcut Id="DesktopLink" Directory="DesktopFolder" Name="Spotřeba notebooku"
+                      Target="[#PowerExe]" WorkingDirectory="INSTALLDIR" Icon="Power.ico" />
+            <RemoveFolder Id="RemoveApp" Directory="INSTALLDIR" On="uninstall" />
+
+          </Component>
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+
+    <CustomAction Id="ClosePower" FileRef="PowerExe" ExeCommand="--remove" Execute="immediate" Return="ignore" />
+    <InstallExecuteSequence>
+      <Custom Action="ClosePower" Before="InstallValidate" Condition="Installed AND REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+    </InstallExecuteSequence>
+    <Feature Id="Main"><ComponentRef Id="Application" /></Feature>
+  </Package>
+</Wix>
