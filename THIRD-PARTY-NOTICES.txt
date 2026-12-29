@@ -1,4 +1,4 @@
-Laptop Power 2.2.1 | Third-party software
+Laptop Power 2.3.0 | Third-party software
 
 The following notices cover the Windows x64 GNU Rust dependencies, including build tools.
 For dual-licensed crates, the MIT option is used here. Copyright and license

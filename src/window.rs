@@ -1,6 +1,8 @@
 use crate::trials::Issue;
 use crate::{data::*, sensors::*, shell::*, trace::Pipe, view::*, App};
 use std::{
+    cell::RefCell,
+    collections::VecDeque,
     io::BufWriter,
     mem::zeroed,
     path::PathBuf,
@@ -32,7 +34,11 @@ const DISPLAY_CHANGED: u32 = 53;
 const RELOAD: u32 = 54;
 const RECREATE_TRAY: u32 = 55;
 const CLOSE: u32 = 56;
-thread_local! { static TASKBAR_CREATED:u32=unsafe{RegisterWindowMessageW(w!("TaskbarCreated"))}; }
+const TRAY_RETRY: usize = 57;
+thread_local! {
+    static TASKBAR_CREATED: u32 = unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) };
+    static DEFERRED: RefCell<VecDeque<WPARAM>> = const { RefCell::new(VecDeque::new()) };
+}
 
 unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     let send = |id: u32| {
@@ -55,14 +61,26 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
         }
         WM_COMMAND if lp != 0 && wp >> 16 == 0 => send(wp as u32),
         TRAY => match lp as u32 {
-            WM_LBUTTONUP => send(OPEN),
-            WM_RBUTTONUP => send(QUICK),
+            WM_LBUTTONUP | WM_RBUTTONUP | WM_CONTEXTMENU => send(QUICK),
             _ => (),
         },
+        WM_TIMER if wp == TRAY_RETRY => send(RECREATE_TRAY),
         WM_TIMER => send(wp as u32),
         WM_DISPLAYCHANGE => send(DISPLAY_CHANGED),
         WM_SETTINGCHANGE | WM_THEMECHANGED => send(RELOAD),
-        WM_CLOSE => send(CLOSE),
+        WM_CLOSE => {
+            EndMenu();
+            send(CLOSE);
+        }
+        // A popup runs a nested message loop. Don't lose requests to
+        // open or stop the resident program while that loop owns input.
+        ACTION if wp as u32 == QUICK => {
+            EndMenu();
+        }
+        ACTION if matches!(wp as u32, OPEN | HIDE | CLOSE | QUIT | RECREATE_TRAY) => {
+            DEFERRED.with_borrow_mut(|pending| pending.push_back(wp));
+            EndMenu();
+        }
         WM_SIZE if wp == SIZE_MINIMIZED as usize => send(HIDE),
         _ if msg != 0 && TASKBAR_CREATED.with(|&m| m == msg) => send(RECREATE_TRAY),
         WM_DPICHANGED => {
@@ -189,11 +207,7 @@ unsafe fn menu(hwnd: HWND, e: &App, id: u32) -> u32 {
         }
     } else {
         menu.item(OPEN, t("Otevřít přehled", "Show overview"), false);
-        menu.item(HIDE, t("Skrýt do lišty", "Hide to tray"), false);
         menu.item(CHART, t("Historie", "History"), false);
-        menu.item(TESTS, t("Testy", "Compare"), false);
-        menu.item(APPS, t("Aplikace", "Apps"), false);
-        menu.item(SSD, t("Režimy SSD", "SSD states"), false);
         menu.item(
             EXPORT,
             t("Exportovat měření do CSV", "Export readings to CSV"),
@@ -396,6 +410,14 @@ fn export(path: PathBuf, e: &App, page: u32) -> std::io::Result<()> {
     }
     result
 }
+unsafe fn refresh_tray(hwnd: HWND, op: u32, e: &App) {
+    if tray(hwnd, op, &e.tip()) {
+        KillTimer(hwnd, TRAY_RETRY);
+    } else {
+        SetTimer(hwnd, TRAY_RETRY, 2000, None);
+    }
+}
+
 unsafe fn events(hwnd: HWND, e: &mut App) {
     let worker = (!e.demo).then(|| Worker::start(hwnd));
     let schedule = |e: &App, immediate: bool| {
@@ -409,11 +431,18 @@ unsafe fn events(hwnd: HWND, e: &mut App) {
         }
     };
     if !e.demo {
-        tray(hwnd, NIM_ADD, &e.tip(), None);
+        refresh_tray(hwnd, NIM_ADD, e);
     }
     schedule(e, true);
     let mut m: MSG = zeroed();
-    'main: while GetMessageW(&mut m, null_mut(), 0, 0) > 0 {
+    'main: loop {
+        if let Some(command) = DEFERRED.with_borrow_mut(VecDeque::pop_front) {
+            m.hwnd = hwnd;
+            m.message = ACTION;
+            m.wParam = command;
+        } else if GetMessageW(&mut m, null_mut(), 0, 0) <= 0 {
+            break;
+        }
         if m.message != ACTION || m.hwnd != hwnd {
             if m.message == WM_KEYDOWN && m.wParam == VK_RETURN as usize {
                 let focus = GetFocus();
@@ -436,6 +465,9 @@ unsafe fn events(hwnd: HWND, e: &mut App) {
         let l = e.prefs.lang;
         let t = |a, b| l.t(a, b);
         let from_tray = id == QUICK;
+        if matches!(id, QUICK | SETTINGS) && !e.demo {
+            e.startup = startup();
+        }
         if matches!(id, SELECT | DRIVE | QUICK) {
             id = menu(hwnd, e, id);
         }
@@ -692,7 +724,7 @@ unsafe fn events(hwnd: HWND, e: &mut App) {
                     );
                 }
             }
-            RECREATE_TRAY if !e.demo => tray(hwnd, NIM_ADD, &e.tip(), e.last().discharge),
+            RECREATE_TRAY if !e.demo => refresh_tray(hwnd, NIM_ADD, e),
             DISPLAY_CHANGED => {
                 let scale = window_scale(hwnd, GetDpiForWindow(hwnd));
                 let (w, h) = size(scale);
@@ -722,7 +754,7 @@ unsafe fn events(hwnd: HWND, e: &mut App) {
                 if IsWindowVisible(hwnd) == 0 {
                     e.activity.clear();
                 }
-                tray(hwnd, NIM_MODIFY, &e.tip(), e.last().discharge);
+                refresh_tray(hwnd, NIM_MODIFY, e);
             }
         }
         if save && !e.demo {
@@ -736,14 +768,15 @@ unsafe fn events(hwnd: HWND, e: &mut App) {
                     ),
                 );
             }
-            tray(hwnd, NIM_MODIFY, &e.tip(), e.last().discharge);
+            refresh_tray(hwnd, NIM_MODIFY, e);
         }
         if IsWindowVisible(hwnd) != 0 {
             refresh(hwnd, e, window_scale(hwnd, GetDpiForWindow(hwnd)));
         }
     }
     if !e.demo {
-        tray(hwnd, NIM_DELETE, "", None);
+        KillTimer(hwnd, TRAY_RETRY);
+        tray(hwnd, NIM_DELETE, "");
     }
     e.pipe = None;
     DestroyWindow(hwnd);

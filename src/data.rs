@@ -56,7 +56,7 @@ pub enum Theme {
     Dark,
     System,
 }
-#[derive(Default, Serialize, Deserialize, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Debug, PartialEq)]
 #[serde(default)]
 pub struct Prefs {
     pub lang: Lang,
@@ -64,6 +64,17 @@ pub struct Prefs {
     pub hide: bool,
     pub interval: usize,
     pub range: usize,
+}
+impl Default for Prefs {
+    fn default() -> Self {
+        Self {
+            lang: Lang::default(),
+            theme: Theme::default(),
+            hide: true,
+            interval: 0,
+            range: 0,
+        }
+    }
 }
 impl Prefs {
     pub(crate) fn path() -> PathBuf {

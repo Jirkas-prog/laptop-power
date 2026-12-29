@@ -46,8 +46,17 @@ pub fn system_dark() -> bool {
     .is_some()
         && v == [0, 0]
 }
+fn startup_command() -> Result<String, ()> {
+    let exe = std::env::current_exe().map_err(|_| ())?;
+    Ok(format!("\"{}\" --tray", exe.display()))
+}
 pub fn startup() -> bool {
-    read_value(RUN, RUN_NAME, RRF_RT_REG_SZ, &mut [0u16; 1024]).is_some()
+    let mut buffer = [0u16; 1024];
+    let Some(n) = read_value(RUN, RUN_NAME, RRF_RT_REG_SZ, &mut buffer) else {
+        return false;
+    };
+    let value = String::from_utf16_lossy(&buffer[..n]);
+    startup_command().is_ok_and(|cmd| value.trim_end_matches('\0').eq_ignore_ascii_case(&cmd))
 }
 fn set_value(key: &str, name: &str, s: &str) -> Result<(), ()> {
     let value = wide(s);
@@ -68,8 +77,7 @@ fn set_value(key: &str, name: &str, s: &str) -> Result<(), ()> {
 }
 pub fn set_startup(enabled: bool) -> Result<(), ()> {
     if enabled {
-        let exe = std::env::current_exe().map_err(|_| ())?;
-        set_value(RUN, RUN_NAME, &format!("\"{}\" --tray", exe.display()))
+        set_value(RUN, RUN_NAME, &startup_command()?)
     } else {
         let rc = unsafe {
             RegDeleteKeyValueW(
@@ -129,7 +137,7 @@ pub fn window_icons(hwnd: HWND, dpi: u32) {
     }
 }
 
-pub fn tray(hwnd: HWND, op: u32, tip: &str, draw: Option<f64>) {
+pub fn tray(hwnd: HWND, op: u32, tip: &str) -> bool {
     unsafe {
         let mut data: NOTIFYICONDATAW = zeroed();
         data.cbSize = size_of::<NOTIFYICONDATAW>() as u32;
@@ -143,17 +151,20 @@ pub fn tray(hwnd: HWND, op: u32, tip: &str, draw: Option<f64>) {
         } else {
             GetDpiForWindow(taskbar)
         };
-        let size = GetSystemMetricsForDpi(SM_CXSMICON, dpi);
-        let number = draw.map(|v| watt_icon(size, v));
-        data.hIcon = number
-            .as_ref()
-            .map(|n| n.0)
-            .filter(|h| !h.is_null())
-            .unwrap_or_else(|| icon(size));
+        data.hIcon = icon(GetSystemMetricsForDpi(SM_CXSMICON, dpi));
         for (c, u) in data.szTip.iter_mut().take(127).zip(tip.encode_utf16()) {
             *c = u;
         }
-        Shell_NotifyIconW(op, &data);
+        if Shell_NotifyIconW(op, &data) != 0 {
+            return true;
+        }
+        // Explorer can restart or restore the same icon during sign-in.
+        let retry = match op {
+            NIM_ADD => NIM_MODIFY,
+            NIM_MODIFY => NIM_ADD,
+            _ => return false,
+        };
+        Shell_NotifyIconW(retry, &data) != 0
     }
 }
 
@@ -198,7 +209,7 @@ impl Menu {
             SetForegroundWindow(hwnd);
             let id = TrackPopupMenu(
                 self.0,
-                TPM_RETURNCMD | TPM_RIGHTBUTTON,
+                TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_WORKAREA,
                 p.x,
                 p.y,
                 0,
@@ -216,69 +227,6 @@ impl Drop for Menu {
             DestroyMenu(self.0);
         }
     }
-}
-unsafe fn watt_icon(size: i32, n: f64) -> Icon {
-    use windows_sys::Win32::Graphics::Gdi::*;
-    let src = GetDC(null_mut());
-    let dc = CreateCompatibleDC(src);
-    let color = CreateCompatibleBitmap(src, size, size);
-    let bits = vec![0u16; size as usize * (size as usize).div_ceil(16)];
-    let mask = CreateBitmap(size, size, 1, 1, bits.as_ptr().cast());
-    let old = SelectObject(dc, color);
-    let mut r = RECT {
-        left: 0,
-        top: 0,
-        right: size,
-        bottom: size,
-    };
-    SetDCBrushColor(dc, 0xC75513);
-    FillRect(dc, &r, GetStockObject(DC_BRUSH));
-    let label = format!("{n:.0}");
-    let font = CreateFontW(
-        -if label.len() < 3 {
-            size * 9 / 10
-        } else {
-            size * 6 / 10
-        },
-        0,
-        0,
-        0,
-        700,
-        0,
-        0,
-        0,
-        1,
-        0,
-        0,
-        4,
-        0,
-        windows_sys::core::w!("Segoe UI"),
-    );
-    let prev = SelectObject(dc, font);
-    SetTextColor(dc, 0xffffff);
-    SetBkMode(dc, TRANSPARENT as i32);
-    DrawTextW(
-        dc,
-        wide(&label).as_ptr(),
-        -1,
-        &mut r,
-        DT_CENTER | DT_VCENTER | DT_SINGLELINE,
-    );
-    SelectObject(dc, prev);
-    SelectObject(dc, old);
-    let result = CreateIconIndirect(&ICONINFO {
-        fIcon: 1,
-        xHotspot: 0,
-        yHotspot: 0,
-        hbmMask: mask,
-        hbmColor: color,
-    });
-    DeleteObject(font);
-    DeleteObject(mask);
-    DeleteObject(color);
-    DeleteDC(dc);
-    ReleaseDC(null_mut(), src);
-    Icon(result)
 }
 pub fn csv_dialog(hwnd: HWND, prefix: &str, open: bool) -> Option<std::path::PathBuf> {
     use windows_sys::Win32::UI::Controls::Dialogs::*;

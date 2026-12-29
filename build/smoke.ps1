@@ -1,4 +1,4 @@
-param(
+﻿param(
     [Parameter(Mandatory)][string]$Executable,
     [switch]$TestExchange,
     [string]$Output = (Join-Path $PSScriptRoot '..\tmp\screens')
@@ -10,6 +10,18 @@ using System;
 using System.Runtime.InteropServices;
 using System.Text;
 public static class PowerTest {
+    [StructLayout(LayoutKind.Sequential)] struct GuiInfo {
+        public int size, flags;
+        public IntPtr active, focus, capture, menuOwner, moveSize, caret;
+        public int left, top, right, bottom;
+    }
+    [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint thread, ref GuiInfo info);
+    public static bool MenuOpen(IntPtr hwnd) {
+        uint pid;
+        var info = new GuiInfo { size = Marshal.SizeOf(typeof(GuiInfo)) };
+        return GetGUIThreadInfo(GetWindowThreadProcessId(hwnd, out pid), ref info)
+            && (info.flags & 4) != 0 && info.menuOwner == hwnd;
+    }
     delegate bool Callback(IntPtr window,IntPtr data);
     [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr window,Callback callback,IntPtr data);
     [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetClassNameW(IntPtr window,StringBuilder name,int len);
@@ -42,6 +54,18 @@ public static class PowerTest {
     [StructLayout(LayoutKind.Sequential)] public struct Box { public int x,y,width,height; }
 }
 '@
+function Test-PowerTray {
+    foreach ($click in 0x202,0x205) {
+        $null=[PowerTest]::PostMessageW($hwnd,0x8001,1,$click)
+        for ($i=0; $i -lt 50 -and ![PowerTest]::MenuOpen($hwnd); $i++) { Start-Sleep -Milliseconds 40 }
+        if (![PowerTest]::MenuOpen($hwnd)) { throw "Tray menu did not open ($click)" }
+        $null=[PowerTest]::PostMessageW($hwnd,0x1f,0,0)
+        for ($i=0; $i -lt 50 -and [PowerTest]::MenuOpen($hwnd); $i++) { Start-Sleep -Milliseconds 40 }
+        if ([PowerTest]::MenuOpen($hwnd)) { throw "Tray menu did not close ($click)" }
+    }
+    "Left and right tray clicks passed."
+}
+
 function Get-PowerControl([int]$Id) {
     for ($i=0;$i -lt 20;$i++) {
         $button=[PowerTest]::GetDlgItem($hwnd,$Id)
@@ -146,6 +170,7 @@ try {
         "Window icon $role verified at $size px ($dpi DPI)."
     }
     Assert-PowerLabel 11 'Historie'
+    Test-PowerTray
     Save-PowerScreen 'overview-cs'
     Invoke-PowerButton 16
     Assert-PowerLabel 16 'Zrušit porovnání'
@@ -155,9 +180,15 @@ try {
     Invoke-PowerButton 28
     Assert-PowerLabel 11 'History'
     Invoke-PowerButton 36
-    Invoke-PowerButton 30
+    Test-PowerTray
+    Assert-PowerLabel 29 'Off'
+    Invoke-PowerButton 29
+    Assert-PowerLabel 29 'On'
     Assert-PowerLabel 30 'On'
     Invoke-PowerButton 30
+    Assert-PowerLabel 30 'Off'
+    Invoke-PowerButton 30
+    Assert-PowerLabel 30 'On'
     Invoke-PowerButton 35
     Save-PowerScreen 'settings'
     Invoke-PowerButton 10

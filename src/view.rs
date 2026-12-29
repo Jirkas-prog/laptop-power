@@ -194,7 +194,7 @@ impl Frame {
         f.label(
             [76, 43, 222, 20],
             if e.demo {
-                "DEMO    /    2.2"
+                concat!("DEMO    /    ", env!("CARGO_PKG_VERSION"))
             } else {
                 t("Měření v reálném čase", "Live power monitor")
             },

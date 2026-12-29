@@ -2,11 +2,11 @@
 
 # Laptop Power
 
-**[Download for Windows x64](https://github.com/Jirkas-prog/laptop-power/releases/download/v2.2.1/LaptopPower-2.2.1-x64.msi)** · [Release notes](https://github.com/Jirkas-prog/laptop-power/releases/tag/v2.2.1) · [SHA-256](https://github.com/Jirkas-prog/laptop-power/releases/download/v2.2.1/LaptopPower-2.2.1-x64.msi.sha256) · [Jirka Store](https://github.com/Jirkas-prog/jirka-store#readme)
+**[Download for Windows x64](https://github.com/Jirkas-prog/laptop-power/releases/download/v2.3.0/LaptopPower-2.3.0-x64.msi)** · [Release notes](https://github.com/Jirkas-prog/laptop-power/releases/tag/v2.3.0) · [SHA-256](https://github.com/Jirkas-prog/laptop-power/releases/download/v2.3.0/LaptopPower-2.3.0-x64.msi.sha256) · [Jirka Store](https://github.com/Jirkas-prog/jirka-store#readme)
 
 **A native Windows monitor for battery life, chip power and SSD activity.**
 
-Rust · Windows x64 · Czech and English · Per-user MSI · Version 2.2.1
+Rust · Windows x64 · Czech and English · Per-user MSI · Version 2.3.0
 
 [User guide](docs/User%20Guide.txt) · [Reading a comparison](#compare-two-workloads) · [Building the app](#build-and-test)
 
@@ -16,7 +16,7 @@ Rust · Windows x64 · Czech and English · Per-user MSI · Version 2.2.1
 
 ## Get started
 
-1. Open `LaptopPower-2.2.1-x64.msi`.
+1. Open `LaptopPower-2.3.0-x64.msi`.
 2. Launch **Spotřeba notebooku** from Start or the desktop. Both shortcuts keep the original Czech name.
 3. For English, select the last tab and choose **English**. Your language, appearance, sampling interval and preferred chart range are saved locally.
 4. To measure whole-laptop battery draw, disconnect the charger. After 30 seconds the overview estimates remaining time using the recent mean.
@@ -88,7 +88,7 @@ Pick battery draw, charging power, chip power, CPU or GPU utilization, or a driv
 
 Click the graph to select a sample or choose **Find peak**. The marker shows the time and value. The bottom line gives the power source, CPU, GPU and chip reading at that instant. **Clear selection** restores the battery details. When maximum values tie, the latest sample wins.
 
-Use **Open CSV** to review a session from Laptop Power 2.0, 2.1 or 2.2, or its predecessor, version 1.2. **All** fits the recording across the graph. The shorter ranges end at the last reading. The filename replaces the live status while you review the file. **Back to live** restores your previous metric and range.
+Use **Open CSV** to review a session from Laptop Power 2.0 through 2.3, or its predecessor, version 1.2. **All** fits the recording across the graph. The shorter ranges end at the last reading. The filename replaces the live status while you review the file. **Back to live** restores your previous metric and range.
 
 The viewer accepts original UTF-8 session exports up to six hours, 20,000 samples and 16 MB. It leaves live measurements and comparisons running separately. An invalid file leaves the previous view intact. Test reports and SSD timer summaries have no sample timeline and cannot be opened here.
 
@@ -104,9 +104,9 @@ Device states are sampled through Configuration Manager. D0 indicates an active 
 
 ![Settings showing the language, appearance, sample interval, startup and tray choices](docs/settings.png)
 
-Choose Blue, Light, Dark or System. Auto sampling runs every five seconds in the window and every ten seconds in the tray. Fixed intervals of 2, 5 and 10 seconds are available. **Start with Windows** and **Close to tray** are independent and off by default.
+Choose Blue, Light, Dark or System. Auto sampling runs every five seconds in the window and every ten seconds in the tray. Fixed intervals of 2, 5 and 10 seconds are available. On a new installation, **Start with Windows** launches the monitor silently at sign-in. **Close to tray** keeps monitoring when you close the window. Both settings start enabled. Upgrades preserve your choices.
 
-Minimize the window or press Escape to keep collecting readings. On battery, the tray icon displays rounded watts. Hover for a summary or right-click for commands. Select **Exit** to stop monitoring.
+Look for the blue lightning bolt near the clock or in the overflow menu. Hover to see battery level, power in watts and test progress. Click or right-click to open the overview, view history, export readings, change settings or select **Exit**. Exiting stops monitoring for this session and leaves your startup choice in place. Minimize or press Escape to hide the window.
 
 ### Files and privacy
 
@@ -154,7 +154,7 @@ The last three directories stay outside Git. No network service or driver instal
 The MSI installs for the current Windows user. The installer and application are unsigned. Windows may show an unknown publisher warning. Download both files from this release and compare the checksum before running the installer. In PowerShell, open the folder containing the two files and run the following command.
 
 ```powershell
-$msi = 'LaptopPower-2.2.1-x64.msi'
+$msi = 'LaptopPower-2.3.0-x64.msi'
 $expected = (Get-Content -LiteralPath "$msi.sha256" -Raw).Split(' ')[0]
 if ((Get-FileHash -LiteralPath $msi -Algorithm SHA256).Hash -ne $expected) {
     throw 'The downloaded file differs from the release.'

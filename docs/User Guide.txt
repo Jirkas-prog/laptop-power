@@ -1,4 +1,4 @@
-LAPTOP POWER     /     2.2                              Windows x64
+LAPTOP POWER     /     2.3                              Windows x64
 ===================================================================
 
 A quick way to answer one question
@@ -100,7 +100,7 @@ Find peak selects the highest recorded sample for this range. If several
 samples tie, the latest wins. Clear selection returns to the summary.
 The graph leaves gaps where a measurement is unavailable.
 
-Choose Open CSV to review a session saved by version 1.2 or 2.0 to 2.2.
+Choose Open CSV to review a session from version 1.2 or 2.0 to 2.3.
 All fits the entire file. Other ranges end at the last saved sample.
 A filename and the Back to live button identify the recording. The
 live session continues in the background. Opening a file leaves your
@@ -135,14 +135,19 @@ it saves state durations instead. The tray menu always exports the
 session. Files use semicolons and a decimal point. Blank values mean
 missing data. Save before quitting. History stays in memory.
 
-Minimize, press Escape or choose Hide to tray to continue monitoring.
-On battery the tray icon shows rounded watts. Hover for details.
-Click to reopen. Right-click for shortcuts and Exit.
+Look for the blue lightning bolt near the clock or in the overflow
+menu. Hover for battery level, power and test progress. Left-click
+or right-click for Overview, History, CSV export and Settings.
+
+Start with Windows launches the monitor silently at sign-in. Close to
+tray keeps sampling after you close the window. Both are on for new
+installations. You can change them independently in the tray menu.
+Minimize or press Escape to hide the window. Exit stops monitoring
+for this session without changing your sign-in preference.
 
 Settings offers Czech and English, four themes and a sampling interval.
 Auto samples every five seconds in the window and every ten seconds
-in the tray. Fixed intervals stay the same in both places. Start with
-Windows and Close to tray are independent, optional settings.
+in the tray. Fixed intervals stay the same in both places.
 
 Resource Monitor and HWiNFO64 open separately. The HWiNFO64 button
 is available when a supported local installation is detected.
