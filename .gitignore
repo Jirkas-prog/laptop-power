@@ -2,3 +2,5 @@
 /target/
 /dist/
 /archive/
+*.redb
+*.redb.*

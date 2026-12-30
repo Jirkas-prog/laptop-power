@@ -1,4 +1,4 @@
-﻿param(
+param(
     [Parameter(Mandatory)][string]$Executable,
     [switch]$TestExchange,
     [string]$Output = (Join-Path $PSScriptRoot '..\tmp\screens')
@@ -244,6 +244,18 @@ try {
     }
     Invoke-PowerButton 11
     Assert-PowerLabel 18 'Battery draw'
+    Assert-PowerLabel 69 'Previous chart'
+    Invoke-PowerButton 69
+    Assert-PowerLabel 58 'Back to live'
+    Assert-PowerLabel 14 'Export CSV'
+    Save-PowerScreen 'recovered'
+    if ($TestExchange) {
+        $prior=Join-Path (Get-Item $Output).FullName ("prior-"+[guid]::NewGuid().ToString()+".csv")
+        Invoke-PowerExchange 14 $prior
+        if (@(Import-Csv $prior -Delimiter ';').Count -ne 91) {throw 'Expected the previous chart only'}
+    }
+    Invoke-PowerButton 58
+    Assert-PowerLabel 69 'Previous chart'
     Invoke-PowerButton 20
     Assert-PowerLabel 57 'Open CSV'
     Invoke-PowerButton 59
@@ -287,7 +299,12 @@ try {
     Invoke-PowerButton 27
     Assert-PowerLabel 11 'Historie'
     Invoke-PowerButton 11
+    Assert-PowerLabel 69 'Minulý graf'
     Save-PowerScreen 'dark-cs'
+    Invoke-PowerButton 69
+    Assert-PowerLabel 58 'Zpět na živá data'
+    Save-PowerScreen 'recovered-cs'
+    Invoke-PowerButton 58
     Invoke-PowerButton 42
     Save-PowerScreen 'apps-cs'
     Invoke-PowerButton 61

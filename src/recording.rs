@@ -99,11 +99,17 @@ struct Schema {
     drives: Vec<String>,
     extended: bool,
     elapsed: bool,
+    breaks: bool,
 }
 impl Schema {
     fn read(header: &str) -> Option<Self> {
         let rest = header.trim_start_matches('\u{feff}').strip_prefix(BASE)?;
+        let breaks = rest.ends_with(";Restart");
+        let rest = rest.strip_suffix(";Restart").unwrap_or(rest);
         let elapsed = rest.ends_with(";Elapsed_s");
+        if breaks && !elapsed {
+            return None;
+        }
         let rest = rest.strip_suffix(";Elapsed_s").unwrap_or(rest);
         let extended = rest.ends_with(EXTRA);
         if elapsed && !extended {
@@ -132,6 +138,7 @@ impl Schema {
             drives,
             extended,
             elapsed,
+            breaks,
         })
     }
     fn row(&self, line: &str) -> Option<Sample> {
@@ -183,6 +190,13 @@ impl Schema {
             }
             if self.elapsed {
                 sample.at = num(cells.next()?, 86400.)??;
+                if self.breaks {
+                    sample.restart = match cells.next()? {
+                        "1" => true,
+                        "0" => false,
+                        _ => return None,
+                    };
+                }
             }
         } else if sample.discharge.is_some() {
             sample.mode = Mode::Battery;

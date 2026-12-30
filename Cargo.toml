@@ -1,11 +1,12 @@
 [package]
 name = "laptop-power"
-version = "2.4.0"
+version = "2.5.0"
 edition = "2021"
 publish = false
 build = "build/resources.rs"
 
 [dependencies]
+redb = "5.0.1"
 windows-sys = { version = "0.59", features = [
  "Win32_Foundation","Win32_Security","Win32_System_IO","Win32_System_Threading",
  "Win32_System_LibraryLoader","Win32_System_Registry","Win32_System_SystemInformation",

@@ -14,7 +14,7 @@ use windows_sys::Win32::{
 };
 pub type Metric = Option<f64>;
 type Values = BTreeMap<String, f64>;
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Mode {
     Battery,
     Charging,
@@ -22,7 +22,7 @@ pub enum Mode {
     #[default]
     Unknown,
 }
-#[derive(Clone, Default, Debug)]
+#[derive(Clone, Default, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Drive {
     pub index: u32,
     pub letter: String,
@@ -33,8 +33,10 @@ pub struct Drive {
     pub port: Option<u32>,
     pub state: Option<u8>,
 }
-#[derive(Clone, Default, Debug)]
+#[derive(Clone, Default, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Sample {
+    #[serde(default)]
+    pub restart: bool,
     pub at: f64,
     pub stamp: String,
     pub mode: Mode,
@@ -51,6 +53,7 @@ pub struct Sample {
     pub cycles: Option<u32>,
     pub design: Metric,
     pub disks: Vec<Drive>,
+    #[serde(skip)]
     pub apps: Option<crate::activity::Batch>,
 }
 pub fn hz() -> f64 {

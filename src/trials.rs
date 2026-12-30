@@ -6,7 +6,6 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use std::{
-    fs,
     io::{self, Write},
     path::{Path, PathBuf},
 };
@@ -74,8 +73,8 @@ impl Issue {
                 "Power source changed during the test. No result was saved.",
             ),
             Self::Gap => l.t(
-                "Mezera v měření přesáhla 16 s. Zopakujte test bez uspání.",
-                "Sampling gap over 16 seconds. Repeat without sleep.",
+                "Měření přerušil restart nebo mezera delší než 16 s.",
+                "A restart or a gap over 16 seconds interrupted the test.",
             ),
             Self::Missing => l.t(
                 "Chybí souvislé údaje o příkonu. Test nebyl uložen.",
@@ -121,6 +120,9 @@ impl Trial {
             next = s.at;
             if last.at - s.at >= seconds {
                 break;
+            }
+            if s.restart {
+                return Err(Issue::Gap);
             }
         }
         let mean = |series| {
@@ -243,31 +245,19 @@ impl Library {
         }
     }
     fn load(path: &Path) -> Result<Self, Issue> {
-        let bytes = match fs::read(path) {
-            Ok(bytes) => bytes,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Self::default()),
-            Err(_) => return Err(Issue::Unreadable),
-        };
-        let obj: Self = serde_json::from_slice(&bytes).map_err(|_| Issue::Unreadable)?;
-        if obj.slots.iter().flatten().any(|i| *i >= obj.entries.len())
-            || !obj.entries.iter().all(Trial::valid)
-            || obj.slots[0].is_some() && obj.slots[0] == obj.slots[1]
-        {
-            return Err(Issue::Unreadable);
-        }
-        Ok(obj)
+        crate::storage::load(path, |obj: &Self| {
+            obj.slots.iter().flatten().all(|i| *i < obj.entries.len())
+                && obj.entries.iter().all(Trial::valid)
+                && (obj.slots[0].is_none() || obj.slots[0] != obj.slots[1])
+        })
+        .map(Option::unwrap_or_default)
+        .map_err(|_| Issue::Unreadable)
     }
     fn store(&self, path: &Path) -> io::Result<()> {
         if !self.entries.iter().all(Trial::valid) {
             return Err(io::ErrorKind::InvalidData.into());
         }
-        fs::create_dir_all(path.parent().unwrap())?;
-        let temp = path.with_extension("json.tmp");
-        let mut f = fs::File::create(&temp)?;
-        serde_json::to_writer_pretty(&mut f, self)?;
-        f.sync_all()?;
-        drop(f);
-        fs::rename(temp, path)
+        crate::storage::save(path, self)
     }
     pub fn csv(&self, mut out: impl Write) -> io::Result<()> {
         writeln!(out,"\u{feff}Slot;Test;End;Source;Duration_s;Mean_W;Energy_Wh;Chip_W;Cores_W;CPU_pct;GPU_pct;Full_Wh\r")?;
@@ -499,11 +489,13 @@ mod tests {
     }
     #[test]
     fn persisted_slots_rename_and_delete() {
-        let path = std::env::temp_dir().join(format!(
-            "lp-test-{}-{}.json",
+        use std::fs;
+        let dir = std::env::temp_dir().join(format!(
+            "lp-test-{}-{}",
             std::process::id(),
             crate::sensors::now()
         ));
+        let path = dir.join("tests.json");
         assert!(!path.exists());
         let mut b = Bench::at(path.clone());
         let mut t = Trial::from_csv(&session()).unwrap();
@@ -527,9 +519,13 @@ mod tests {
         assert!(b.book.get(1).is_none());
         fs::write(&path, "unreadable").unwrap();
         b = Bench::at(path.clone());
+        assert_eq!(b.book.get(0).unwrap().name, "Hra");
+        assert_eq!(fs::read_to_string(&path).unwrap(), "unreadable");
+        fs::remove_file(dir.join("state.redb")).unwrap();
+        b = Bench::at(path.clone());
         assert_eq!(b.update(|_| {}), Err(Issue::Unreadable));
         assert_eq!(fs::read_to_string(&path).unwrap(), "unreadable");
-        fs::remove_file(path).unwrap();
+        fs::remove_dir_all(dir).unwrap();
     }
     #[test]
     fn export_escapes_names() {

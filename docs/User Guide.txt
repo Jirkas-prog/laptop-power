@@ -1,4 +1,4 @@
-LAPTOP POWER     /     2.3                              Windows x64
+LAPTOP POWER     /     User guide                       Windows x64
 ===================================================================
 
 A quick way to answer one question
@@ -100,7 +100,7 @@ Find peak selects the highest recorded sample for this range. If several
 samples tie, the latest wins. Clear selection returns to the summary.
 The graph leaves gaps where a measurement is unavailable.
 
-Choose Open CSV to review a session from version 1.2 or 2.0 to 2.3.
+Choose Open CSV to review a session from version 1.2 or 2.x.
 All fits the entire file. Other ranges end at the last saved sample.
 A filename and the Back to live button identify the recording. The
 live session continues in the background. Opening a file leaves your
@@ -133,7 +133,22 @@ all drives. Sample history and the comparison remain available.
 Export CSV saves the rolling session history in UTF-8. On SSD states
 it saves state durations instead. The tray menu always exports the
 session. Files use semicolons and a decimal point. Blank values mean
-missing data. Save before quitting. History stays in memory.
+missing data. Use CSV for permanent archives.
+
+After a restart, open History and choose Previous chart to inspect
+the last saved graph. You can export that graph separately. Choose
+Back to live to return. Recent samples also appear in the live graph
+for up to six hours. Restarts break the line and interrupt tests.
+The Restart column in a multi-run CSV marks each new run with 1.
+
+The first reading is saved immediately. Further readings are saved
+in batches about every 30 seconds and on normal exit, suspend and
+shutdown notifications. A crash can lose the pending batch. If you
+see a storage warning, export CSV before closing the app.
+
+When upgrading from a memory-only version, export its graph first.
+A running test, the quick baseline, process names and live SSD
+timers are not restored.
 
 Look for the blue lightning bolt near the clock or in the overflow
 menu. Hover for battery level, power and test progress. Left-click
@@ -161,7 +176,14 @@ is available when a supported local installation is detected.
 Program     %LOCALAPPDATA%\Programs\LaptopPower
 Settings    %LOCALAPPDATA%\LaptopPower\settings.json
 Saved tests %LOCALAPPDATA%\LaptopPower\tests.json
+Recovery    %LOCALAPPDATA%\LaptopPower\state.redb
+Graph       %LOCALAPPDATA%\LaptopPower\readings.redb
 Exports     The location you choose in the save dialog
+
+A valid settings or test file takes priority. The recovery database
+provides a fallback for missing or damaged files. Exit before copying
+the directory for a backup. Keep it private. To clear the graph alone,
+exit and remove readings.redb. Startup and named tests are unaffected.
 
 Use Windows Installed apps to remove Laptop Power. Exported files and
 saved tests and settings remain available. No network service is required.

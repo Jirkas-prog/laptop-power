@@ -47,6 +47,7 @@ pub const LIVE: u32 = 46;
 pub const AVERAGE: u32 = 47;
 pub const PREVIOUS: u32 = 48;
 pub const FORWARD: u32 = 49;
+pub const PREVIOUS_CHART: u32 = 69;
 pub const OPEN_FILE: u32 = 57;
 pub const BACK_LIVE: u32 = 58;
 pub const INSPECT: u32 = 59;
@@ -257,7 +258,13 @@ impl Frame {
         f.fill(
             [42, 589, 9, 9],
             5,
-            if opened.is_some() {
+            if e.storage_failed {
+                if p.dark {
+                    0xffb169
+                } else {
+                    0xb04700
+                }
+            } else if opened.is_some() {
                 p.link
             } else if fresh {
                 if p.dark {
@@ -269,7 +276,9 @@ impl Frame {
                 p.muted
             },
         );
-        let status = if let Some(run) = &e.bench.run {
+        let status = if e.storage_failed {
+            t("Historie se neukládá", "History is not being saved").into()
+        } else if let Some(run) = &e.bench.run {
             format!(
                 "Test   {:.0} / {:.0} s   ·   {}",
                 (e.time() - run.start).clamp(0., run.duration),
@@ -286,7 +295,11 @@ impl Frame {
         {
             e.bench.notice.unwrap().message(l).into()
         } else if let Some(recording) = opened {
-            format!("CSV   ·   {}", recording.name)
+            if e.reviewing_previous {
+                format!("{} · {}", t("Minule", "Previous"), recording.name)
+            } else {
+                format!("CSV   ·   {}", recording.name)
+            }
         } else if fresh {
             format!(
                 "{}   ·   {} s   ·   {} {}",
@@ -309,12 +322,28 @@ impl Frame {
             t("Návod (EN)", "User guide"),
             Style::Quiet,
         );
-        f.button(
-            TRAY_HIDE,
-            [466, 576, 165, 34],
-            t("Skrýt do lišty", "Hide to tray"),
-            Style::Normal,
-        );
+        if e.page == CHART && e.reviewing_previous {
+            f.button(
+                EXPORT,
+                [466, 576, 153, 34],
+                t("Exportovat CSV", "Export CSV"),
+                Style::Normal,
+            );
+        } else if e.page == CHART && e.previous.is_some() && opened.is_none() {
+            f.button(
+                PREVIOUS_CHART,
+                [466, 576, 165, 34],
+                t("Minulý graf", "Previous chart"),
+                Style::Normal,
+            );
+        } else {
+            f.button(
+                TRAY_HIDE,
+                [466, 576, if opened.is_some() { 153 } else { 165 }, 34],
+                t("Skrýt do lišty", "Hide to tray"),
+                Style::Normal,
+            );
+        }
         if opened.is_some() {
             f.button(
                 BACK_LIVE,
@@ -709,7 +738,9 @@ impl Frame {
         let color = p.indicator;
         for v in h.iter().filter(|v| s.at - v.at <= seconds) {
             let n = metric.read(v);
-            if (n.is_none() || prev.is_some_and(|at: f64| v.at - at > GAP)) && !line.is_empty() {
+            if (v.restart || n.is_none() || prev.is_some_and(|at: f64| v.at - at > GAP))
+                && !line.is_empty()
+            {
                 self.items
                     .push(Item::Line(std::mem::take(&mut line), color));
             }
@@ -1883,7 +1914,7 @@ pub unsafe fn refresh(hwnd: HWND, e: &App, dpi: i32) {
     });
     FRAME.with_borrow(|cell| {
         let f = cell.as_ref().unwrap();
-        for id in (HOME..=FORWARD).chain(OPEN_FILE..=TEST_SWAP) {
+        for id in (HOME..=FORWARD).chain(OPEN_FILE..=PREVIOUS_CHART) {
             let mut ctl = GetDlgItem(hwnd, id as i32);
             if let Some(b) = f.buttons.iter().find(|b| b.id == id) {
                 let [x, y, w, h] = b.area.map(|v| px(v, dpi));

@@ -1,10 +1,12 @@
 #![windows_subsystem = "windows"]
 mod activity;
 mod data;
+mod history;
 mod recording;
 mod sensors;
 mod shell;
 mod ssd;
+mod storage;
 mod trace;
 mod trials;
 mod view;
@@ -34,6 +36,10 @@ struct App {
     empty: Sample,
     selection: Option<Series>,
     file: Option<recording::Recording>,
+    previous: Option<recording::Recording>,
+    reviewing_previous: bool,
+    restore_origin: Option<f64>,
+    storage_failed: bool,
     pin: Option<f64>,
     offset: usize,
     reference: Option<Reference>,
@@ -53,6 +59,8 @@ impl App {
         };
         if demo {
             a.simulate();
+            a.recover(a.history.iter().take(91).cloned().collect());
+            a.restore_origin = None;
             a.activity = activity::Activity::demo();
         } else {
             a.prefs = Prefs::load();
@@ -60,6 +68,36 @@ impl App {
             a.bench = trials::Bench::load();
         }
         a
+    }
+    fn recover(&mut self, mut history: History) {
+        let Some(first) = history.front().map(|s| s.at) else {
+            return;
+        };
+        let last = history.back().unwrap();
+        let selection = Series::list(last)
+            .into_iter()
+            .find(|m| history.iter().any(|s| m.read(s).is_some()))
+            .unwrap_or_default();
+        let name = last.stamp.clone();
+        self.restore_origin = Some(first);
+        for sample in &mut history {
+            sample.at -= first;
+        }
+        self.previous = Some(recording::Recording {
+            name,
+            history,
+            selection,
+            range: RANGES.len(),
+        });
+    }
+    fn close_recording(&mut self) {
+        if self.reviewing_previous {
+            self.previous = self.file.take();
+            self.reviewing_previous = false;
+        } else {
+            self.file = None;
+        }
+        self.pin = None;
     }
     fn last(&self) -> &Sample {
         self.history.back().unwrap_or(&self.empty)
@@ -83,7 +121,7 @@ impl App {
         RANGES
             .get(self.chart_range())
             .copied()
-            .unwrap_or_else(|| self.chart_last().at.max(1.))
+            .unwrap_or_else(|| self.chart_last().at.max(1.0))
     }
     fn chart_metric(&mut self, series: Series) {
         self.pin = None;
@@ -124,6 +162,23 @@ impl App {
         self.pipe.is_some()
     }
     fn push(&mut self, mut s: Sample) {
+        // Wait for a real sensor reading before showing values as live.
+        if let Some(origin) = self.restore_origin.take() {
+            if let Some(previous) = self
+                .previous
+                .as_ref()
+                .or_else(|| self.file.as_ref().filter(|_| self.reviewing_previous))
+            {
+                for old in &previous.history {
+                    let at = old.at + origin;
+                    if at < s.at && s.at - at <= RANGES[3] + GAP {
+                        let mut point = old.clone();
+                        point.at = at;
+                        self.history.push_back(point);
+                    }
+                }
+            }
+        }
         if let Some(b) = s.apps.take() {
             if self.page == APPS {
                 self.activity.push(b);
@@ -172,6 +227,9 @@ impl App {
         lines.push('\n');
         for d in s.disks.iter().take(2) {
             lines.push_str(&format!("{} {}    ", d.letter, l.unit(d.active, 1, "%")));
+        }
+        if self.storage_failed {
+            lines.push_str(l.t("\nHistorie se neukládá", "\nHistory is not being saved"));
         }
         lines
     }

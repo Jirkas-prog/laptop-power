@@ -2,11 +2,11 @@
 
 # Laptop Power
 
-**[Download for Windows x64](https://github.com/Jirkas-prog/laptop-power/releases/download/v2.4.0/LaptopPower-2.4.0-x64.msi)** · [Release notes](https://github.com/Jirkas-prog/laptop-power/releases/tag/v2.4.0) · [SHA-256](https://github.com/Jirkas-prog/laptop-power/releases/download/v2.4.0/LaptopPower-2.4.0-x64.msi.sha256) · [Jirka Store](https://github.com/Jirkas-prog/jirka-store#readme)
+**[Download for Windows x64](https://github.com/Jirkas-prog/laptop-power/releases/download/v2.5.0/LaptopPower-2.5.0-x64.msi)** · [Release notes](https://github.com/Jirkas-prog/laptop-power/releases/tag/v2.5.0) · [SHA-256](https://github.com/Jirkas-prog/laptop-power/releases/download/v2.5.0/LaptopPower-2.5.0-x64.msi.sha256) · [Jirka Store](https://github.com/Jirkas-prog/jirka-store#readme)
 
 **A native Windows monitor for battery life, chip power and SSD activity.**
 
-Rust · Windows x64 · Czech and English · Per-user MSI · Version 2.4.0
+Rust · Windows x64 · Czech and English · Per-user MSI · Version 2.5.0
 
 [User guide](docs/User%20Guide.txt) · [Reading a comparison](#compare-two-workloads) · [Building the app](#build-and-test)
 
@@ -22,7 +22,7 @@ Rust · Windows x64 · Czech and English · Per-user MSI · Version 2.4.0
 
 ## Get started
 
-1. Open `LaptopPower-2.4.0-x64.msi`.
+1. Open `LaptopPower-2.5.0-x64.msi`.
 2. Launch **Spotřeba notebooku** from Start or the desktop. Both shortcuts keep the original Czech name.
 3. For English, select the last tab and choose **English**. Your language, appearance, sampling interval and preferred chart range are saved locally.
 4. To measure whole-laptop battery draw, disconnect the charger. After 30 seconds the overview estimates remaining time using the recent mean.
@@ -49,7 +49,7 @@ The first result becomes A. Later results replace the B selection and keep previ
 
 For battery tests, the runtime projection divides a shared full charge in Wh by each mean draw in W. It uses B's full capacity when available, falling back to A's. This projection assumes a steady workload. On external power, the comparison uses chip power and omits the runtime estimate. Mixed sources never produce a difference.
 
-A test needs uninterrupted power readings from one source. A source change, a missing primary reading or a gap longer than 16 seconds invalidates the run. The timer saves the requested interval ending with the first reading after the deadline. Importing a session requires at least 30 seconds. Only the named summaries and A/B choices persist. Keep the original session CSV to inspect individual samples.
+A test needs uninterrupted power readings from one source. A source change, a missing primary reading or a gap longer than 16 seconds invalidates the run. The timer saves the requested interval ending with the first reading after the deadline. Importing a session requires at least 30 seconds. Named summaries and A/B choices are saved separately from the rolling graph. Export a CSV to keep the original readings for a longer period.
 
 ### Quick three-minute check
 
@@ -90,11 +90,19 @@ Pick battery draw, charging power, chip power, CPU or GPU utilization, or a driv
 - **Observed** counts the time supported by readings. Missing values and gaps longer than 16 seconds interrupt integration.
 - **Cycles**, **full capacity** and **design capacity** come from Windows when available.
 
+### Pick up after a restart
+
+Open **History → Previous chart** to review the graph saved before the last restart or upgrade. Use **Export CSV** for a permanent copy and **Back to live** to return. The live chart also includes recent readings from before the restart when they fit its six-hour window. A gap separates runs. Time spent with the app closed never counts toward watt-hours or runtime estimates.
+
+![Previous chart and its separate CSV export](docs/recovered.png)
+
+The monitor saves the first sample, then commits small batches about every 30 seconds. It also flushes pending readings on a normal exit, a Windows shutdown request or a suspend notification. A sudden interruption can lose the last uncommitted batch. If storage is unavailable, the dashboard and tray report a warning. Export the graph before exiting in that case.
+
 ### Inspect a spike or reopen a measurement
 
 Click the graph to select a sample or choose **Find peak**. The marker shows the time and value. The bottom line gives the power source, CPU, GPU and chip reading at that instant. **Clear selection** restores the battery details. When maximum values tie, the latest sample wins.
 
-Use **Open CSV** to review a session from Laptop Power 2.0 through 2.3, or its predecessor, version 1.2. **All** fits the recording across the graph. The shorter ranges end at the last reading. The filename replaces the live status while you review the file. **Back to live** restores your previous metric and range.
+Use **Open CSV** to review a session from Laptop Power 2.x, or its predecessor, version 1.2. **All** fits the recording across the graph. The shorter ranges end at the last reading. The filename replaces the live status while you review the file. **Back to live** restores your previous metric and range.
 
 The viewer accepts original UTF-8 session exports up to six hours, 20,000 samples and 16 MB. It leaves live measurements and comparisons running separately. An invalid file leaves the previous view intact. Test reports and SSD timer summaries have no sample timeline and cannot be opened here.
 
@@ -121,10 +129,16 @@ Look for the blue lightning bolt near the clock or in the overflow menu. Hover t
 | `%LOCALAPPDATA%\Programs\LaptopPower` | Executable and English guide |
 | `%LOCALAPPDATA%\LaptopPower\settings.json` | Local preferences |
 | `%LOCALAPPDATA%\LaptopPower\tests.json` | Named test summaries and selected pair |
-| Current process | Rolling history, baseline and SSD timers |
+| `%LOCALAPPDATA%\LaptopPower\state.redb` | Recovery copies of preferences and saved tests |
+| `%LOCALAPPDATA%\LaptopPower\readings.redb` | Rolling sensor readings for the six-hour graph |
+| Current process | Quick comparison baseline, active test, SSD timers and process activity |
 | Folder selected at export | UTF-8 CSV with a semicolon separator and decimal point |
 
-Export the session before exiting if you want to keep the graph. The SSD tab exports state durations for each drive. Compare exports saved test summaries. The other tabs and tray menu export session samples. The original measurement column names are retained for spreadsheet compatibility. Session files include power source, charging watts, capacity, cycle count and elapsed seconds. The elapsed column preserves subsecond intervals across system clock changes. Older files use their timestamps, keeping the final reading for duplicate times.
+Valid JSON remains compatible with earlier versions. On first read and after saves, the app keeps a local recovery copy. The database supplies a fallback if a document is damaged or missing. No program names or process counters enter either database. Keep backups private because they can contain test names, timestamps and device readings.
+
+For a separate backup, exit the app and copy the data folder. To clear only the rolling graph, exit and remove `readings.redb` from that folder. Named tests remain available. Exports that span restarts include a **Restart** column. A value of 1 starts a new run, even if the gap was shorter than 16 seconds.
+
+**Export CSV** keeps a separate copy of the displayed graph when reviewing a previous run. The SSD tab exports state durations for each drive. Compare exports saved test summaries. The other tabs and tray menu export session samples. The original measurement column names are retained for spreadsheet compatibility. Session files include power source, charging watts, capacity, cycle count and elapsed seconds. The elapsed column preserves subsecond intervals across system clock changes. Older files use their timestamps, keeping the final reading for duplicate times.
 
 ## Build and test
 
@@ -160,14 +174,14 @@ The last three directories stay outside Git. No network service or driver instal
 The MSI installs for the current Windows user. The installer and application are unsigned. Windows may show an unknown publisher warning. Download both files from this release and compare the checksum before running the installer. In PowerShell, open the folder containing the two files and run the following command.
 
 ```powershell
-$msi = 'LaptopPower-2.4.0-x64.msi'
+$msi = 'LaptopPower-2.5.0-x64.msi'
 $expected = (Get-Content -LiteralPath "$msi.sha256" -Raw).Split(' ')[0]
 if ((Get-FileHash -LiteralPath $msi -Algorithm SHA256).Hash -ne $expected) {
     throw 'The downloaded file differs from the release.'
 }
 ```
 
-Export your current session first. The live chart history is held in memory. Close the app using **Exit** in the tray, then run the new MSI with the same Windows account. To remove the app, open **Settings → Apps → Installed apps** and choose **Laptop Power**.
+When upgrading from a version that only kept the graph in memory, export a CSV before quitting that version. Subsequent upgrades reuse the local databases. Close the app using **Exit** in the tray, then run the new MSI with the same Windows account. To remove the app, open **Settings → Apps → Installed apps** and choose **Laptop Power**.
 
 ## Project and credits
 

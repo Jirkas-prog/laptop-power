@@ -7,7 +7,10 @@ use std::{
     mem::zeroed,
     path::PathBuf,
     ptr::{null, null_mut},
-    sync::mpsc::{self, Receiver, Sender},
+    sync::{
+        mpsc::{self, Receiver, Sender},
+        Arc, Mutex,
+    },
 };
 use windows_sys::{
     core::w,
@@ -35,9 +38,21 @@ const RELOAD: u32 = 54;
 const RECREATE_TRAY: u32 = 55;
 const CLOSE: u32 = 56;
 const TRAY_RETRY: usize = 57;
+type Journal = Arc<Mutex<crate::history::Journal>>;
 thread_local! {
+    static JOURNAL: RefCell<Option<Journal>> = const { RefCell::new(None) };
     static TASKBAR_CREATED: u32 = unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) };
     static DEFERRED: RefCell<VecDeque<WPARAM>> = const { RefCell::new(VecDeque::new()) };
+}
+
+fn flush_readings() {
+    JOURNAL.with_borrow(|slot| {
+        if let Some(j) = slot {
+            if let Ok(mut log) = j.lock() {
+                log.flush();
+            }
+        }
+    });
 }
 
 unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -46,6 +61,15 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
     };
     match msg {
         WM_PAINT => paint(hwnd),
+        WM_QUERYENDSESSION => {
+            flush_readings();
+            return 1;
+        }
+        WM_ENDSESSION if wp != 0 => flush_readings(),
+        WM_POWERBROADCAST if wp == PBT_APMSUSPEND as usize => {
+            flush_readings();
+            return 1;
+        }
         WM_LBUTTONDOWN => {
             let scale = window_scale(hwnd, GetDpiForWindow(hwnd));
             let x = (lp as u16 as i16 as i32 * 96 + scale / 2) / scale;
@@ -133,15 +157,34 @@ unsafe fn window_scale(hwnd: HWND, dpi: u32) -> i32 {
 // can run their own message loop without interrupting power sampling.
 struct Worker {
     request: Sender<(u32, bool, bool)>,
-    data: Receiver<Sample>,
+    data: Receiver<(Sample, bool)>,
+    stopped: Receiver<()>,
 }
 impl Worker {
-    fn start(hwnd: HWND) -> Self {
+    fn start(hwnd: HWND, e: &mut App) -> Self {
+        let journal = match crate::history::Journal::open(
+            Prefs::path().parent().unwrap(),
+            now(),
+            crate::history::utc(),
+        ) {
+            Ok((log, history)) => {
+                e.recover(history);
+                Some(Arc::new(Mutex::new(log)))
+            }
+            Err(_) => {
+                e.storage_failed = true;
+                None
+            }
+        };
+        JOURNAL.with_borrow_mut(|slot| *slot = journal.clone());
         use std::time::{Duration, Instant};
         let (request, input) = mpsc::channel::<(u32, bool, bool)>();
         let (output, data) = mpsc::sync_channel(256);
         let addr = hwnd as usize;
+        let (done, stopped) = mpsc::channel();
         std::thread::spawn(move || {
+            // Dropping the sender also signals early returns and sensor errors.
+            let _done = done;
             let mut sensors = Sensors::new();
             let Ok((mut seconds, mut active, _)) = input.recv() else {
                 return;
@@ -167,7 +210,15 @@ impl Worker {
                 }
                 immediate = false;
                 last = Instant::now();
-                if output.send(sensors.sample(active)).is_err() {
+                let mut sample = sensors.sample(active);
+                let failed = journal.as_ref().is_none_or(|journal| {
+                    let Ok(mut log) = journal.lock() else {
+                        return true;
+                    };
+                    log.observe(&mut sample, crate::history::utc());
+                    log.failed
+                });
+                if output.send((sample, failed)).is_err() {
                     break;
                 }
                 unsafe {
@@ -175,7 +226,19 @@ impl Worker {
                 }
             }
         });
-        Self { request, data }
+        Self {
+            request,
+            data,
+            stopped,
+        }
+    }
+    fn finish(self) {
+        drop(self.request);
+        drop(self.data);
+        // A stalled device query must not prevent flushing previously observed samples.
+        let _ = self.stopped.recv_timeout(std::time::Duration::from_secs(2));
+        flush_readings();
+        JOURNAL.with_borrow_mut(|slot| *slot = None);
     }
 }
 unsafe fn error(hwnd: HWND, l: Lang, msg: &str) {
@@ -399,7 +462,12 @@ fn export(path: PathBuf, e: &App, page: u32) -> std::io::Result<()> {
         } else if page == SSD {
             e.times.csv(e.last(), e.time(), &mut buf)?;
         } else {
-            csv(&e.history, &mut buf)?;
+            let source = if page == CHART && e.reviewing_previous {
+                e.chart_history()
+            } else {
+                &e.history
+            };
+            csv(source, &mut buf)?;
         }
         buf.flush()?;
         buf.get_ref().sync_all()?;
@@ -427,7 +495,7 @@ unsafe fn refresh_tray(hwnd: HWND, op: u32, e: &App, last: &mut String) {
 
 unsafe fn events(hwnd: HWND, e: &mut App) {
     let mut last_tip = String::new();
-    let worker = (!e.demo).then(|| Worker::start(hwnd));
+    let worker = (!e.demo).then(|| Worker::start(hwnd, e));
     let schedule = |e: &App, immediate: bool| {
         if let Some(worker) = &worker {
             let visible = IsWindowVisible(hwnd) != 0;
@@ -586,12 +654,17 @@ unsafe fn events(hwnd: HWND, e: &mut App) {
                     e.offset = 0;
                 }
             }
+            PREVIOUS_CHART if e.page == CHART && e.previous.is_some() => {
+                e.file = e.previous.take();
+                e.reviewing_previous = true;
+                e.pin = None;
+            }
             OPEN_FILE if e.page == CHART => {
                 if let Some(path) = csv_dialog(hwnd, "LaptopPower", true) {
                     use crate::recording::Recording;
                     match Recording::open(&path) {
                         Ok(file) => {
-                            e.pin = None;
+                            e.close_recording();
                             e.file = Some(file);
                         }
                         Err(problem) => file_error(hwnd, l, problem),
@@ -604,10 +677,7 @@ unsafe fn events(hwnd: HWND, e: &mut App) {
                     file.range = RANGES.len();
                 }
             }
-            BACK_LIVE => {
-                e.file = None;
-                e.pin = None;
-            }
+            BACK_LIVE => e.close_recording(),
             RANGE..=22 => {
                 let range = (id - RANGE) as usize;
                 e.pin = None;
@@ -762,7 +832,8 @@ unsafe fn events(hwnd: HWND, e: &mut App) {
         // A modal dialog may already have dispatched the worker's notification.
         // Drain any queued samples as soon as the user returns.
         if let Some(worker) = &worker {
-            while let Ok(s) = worker.data.try_recv() {
+            while let Ok((s, failed)) = worker.data.try_recv() {
+                e.storage_failed = failed;
                 e.push(s);
                 sampled = true;
             }
@@ -799,6 +870,9 @@ unsafe fn events(hwnd: HWND, e: &mut App) {
         tray(hwnd, NIM_DELETE, "");
     }
     e.pipe = None;
+    if let Some(worker) = worker {
+        worker.finish();
+    }
     DestroyWindow(hwnd);
 }
 pub unsafe fn run(arg: &str) {

@@ -83,20 +83,16 @@ impl Prefs {
             .join("settings.json")
     }
     pub fn load() -> Self {
-        let mut p: Self = std::fs::read(Self::path())
+        let mut p: Self = crate::storage::load(&Self::path(), |_| true)
             .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
+            .flatten()
             .unwrap_or_default();
         p.interval = p.interval.min(3);
         p.range = p.range.min(3);
         p
     }
     pub fn save(&self) -> io::Result<()> {
-        let path = Self::path();
-        std::fs::create_dir_all(path.parent().unwrap())?;
-        let tmp = path.with_extension("tmp");
-        std::fs::write(&tmp, serde_json::to_vec_pretty(self)?)?;
-        std::fs::rename(tmp, path)
+        crate::storage::save(&Self::path(), self)
     }
     pub fn seconds(&self, visible: bool) -> u32 {
         [if visible { 5 } else { 10 }, 2, 5, 10][self.interval]
@@ -225,10 +221,10 @@ pub fn stats(h: &History, metric: Series, seconds: f64, continuous: bool) -> Sta
             res.low = Some(res.low.unwrap_or(v).min(v));
             res.peak = Some(res.peak.unwrap_or(v).max(v));
         }
-        if s.at <= start {
+        if s.at <= start || (continuous && s.restart) {
             break;
         }
-        prev = Some((s.at, value));
+        prev = (!s.restart).then_some((s.at, value));
     }
     res
 }
@@ -282,6 +278,7 @@ impl Reference {
     }
 }
 pub fn csv(h: &History, mut out: impl Write) -> io::Result<()> {
+    let breaks = h.iter().any(|s| s.restart);
     let mut ids = std::collections::BTreeMap::new();
     for s in h {
         for d in &s.disks {
@@ -311,7 +308,8 @@ pub fn csv(h: &History, mut out: impl Write) -> io::Result<()> {
     }
     writeln!(
         out,
-        ";Mode;Charge_W;Full_Wh;Level_pct;GPU_W;Cycles;Design_Wh;Elapsed_s\r"
+        ";Mode;Charge_W;Full_Wh;Level_pct;GPU_W;Cycles;Design_Wh;Elapsed_s{}\r",
+        if breaks { ";Restart" } else { "" }
     )?;
     let val = |v: Metric| v.map(|n| format!("{n:.4}")).unwrap_or_default();
     for s in h {
@@ -330,7 +328,7 @@ pub fn csv(h: &History, mut out: impl Write) -> io::Result<()> {
         }
         writeln!(
             out,
-            ";{:?};{};{};{};{};{};{};{:.6}\r",
+            ";{:?};{};{};{};{};{};{};{:.6}{}\r",
             s.mode,
             val(s.charge),
             val(s.capacity),
@@ -338,7 +336,14 @@ pub fn csv(h: &History, mut out: impl Write) -> io::Result<()> {
             val(s.gpu_w),
             s.cycles.map(|n| n.to_string()).unwrap_or_default(),
             val(s.design),
-            s.at - h[0].at
+            s.at - h[0].at,
+            if !breaks {
+                ""
+            } else if s.restart {
+                ";1"
+            } else {
+                ";0"
+            }
         )?;
     }
     out.flush()
