@@ -68,6 +68,9 @@ type Area = [i32; 4];
 struct Palette {
     bg: Color,
     blue: bool,
+    header: Color,
+    pressed: Color,
+    indicator: Color,
     card: Color,
     ink: Color,
     muted: Color,
@@ -79,31 +82,40 @@ struct Palette {
 }
 impl Palette {
     fn new(theme: Theme) -> Self {
-        let dark = theme == Theme::Dark || (theme == Theme::System && system_dark());
+        Self::resolve(theme, theme == Theme::System && system_dark())
+    }
+    fn resolve(theme: Theme, system: bool) -> Self {
+        let dark = theme == Theme::Dark || (theme == Theme::System && system);
         if dark {
             Self {
-                blue: false,
+                blue: true,
+                header: 0x091d40,
+                pressed: 0x205791,
+                indicator: 0x8bc4ff,
                 bg: 0x101621,
                 card: 0x192333,
                 ink: 0xf2f6ff,
-                muted: 0xa9bad0,
-                line: 0x324158,
-                accent: 0x2167da,
-                tint: 0x213f68,
-                link: 0x99c4ff,
+                muted: 0xbdcde4,
+                line: 0x435875,
+                accent: 0x154989,
+                tint: 0x233f60,
+                link: 0x9fceff,
                 dark,
             }
         } else {
             Self {
-                blue: theme == Theme::Blue,
-                bg: if theme == Theme::Blue {
+                blue: theme != Theme::Light,
+                header: 0x0e459c,
+                pressed: 0x104ca4,
+                indicator: 0x155fd2,
+                bg: if theme != Theme::Light {
                     0xe9f2ff
                 } else {
                     0xf1f5fb
                 },
                 card: 0xffffff,
                 ink: 0x112746,
-                muted: 0x506785,
+                muted: 0x485f7e,
                 line: 0xd6e0ef,
                 accent: 0x155fd2,
                 tint: 0xe6efff,
@@ -182,7 +194,7 @@ impl Frame {
         let t = |a, b| l.t(a, b);
         let s = e.last();
         f.fill([0, 0, WIDTH, HEIGHT], 0, p.bg);
-        f.fill([0, 0, WIDTH, 76], 0, if p.blue { 0x0e459c } else { p.card });
+        f.fill([0, 0, WIDTH, 76], 0, if p.blue { p.header } else { p.card });
         f.items.push(Item::Brand([23, 16, 44, 44]));
         f.label(
             [75, 13, 229, 31],
@@ -385,7 +397,11 @@ impl Frame {
             14,
             pale,
         );
-        self.fill([45, 209, 359, 9], 5, 0x3e7ed1);
+        self.fill(
+            [45, 209, 359, 9],
+            5,
+            if p.dark { 0x335889 } else { 0x2466b5 },
+        );
         if let Some(percent) = s.percent {
             self.fill([45, 209, (3.59 * percent).round() as i32, 9], 5, 0x9fe5ff);
         }
@@ -446,7 +462,15 @@ impl Frame {
             self.bar(
                 [518, y + 11, 213, 8],
                 *n,
-                if i == 0 { p.accent } else { 0x1199bf },
+                if i == 0 {
+                    p.indicator
+                } else {
+                    if p.dark {
+                        0x5ddde9
+                    } else {
+                        0x007e98
+                    }
+                },
             );
             self.right([731, y, 80, 30], l.unit(*n, 1, "%"), 15, p.ink);
         }
@@ -476,7 +500,7 @@ impl Frame {
             self.fill([43, y, 54, 31], 7, p.tint);
             self.label([56, y, 40, 31], &d.letter, 16, 700, p.link);
             self.label([110, y, 239, 31], &d.name, 15, 600, p.ink);
-            self.bar([357, y + 12, 100, 7], d.active, p.accent);
+            self.bar([357, y + 12, 100, 7], d.active, p.indicator);
             self.right([458, y, 77, 31], l.unit(d.active, 1, "%"), 15, p.ink);
             self.right([542, y, 127, 31], l.unit(d.read, 2, "MB/s"), 15, p.ink);
             self.right([681, y, 130, 31], l.unit(d.write, 2, "MB/s"), 15, p.ink);
@@ -682,7 +706,7 @@ impl Frame {
         }
         let mut line = Vec::new();
         let mut prev = None;
-        let color = if p.dark { 0x75baff } else { p.accent };
+        let color = p.indicator;
         for v in h.iter().filter(|v| s.at - v.at <= seconds) {
             let n = metric.read(v);
             if (n.is_none() || prev.is_some_and(|at: f64| v.at - at > GAP)) && !line.is_empty() {
@@ -850,7 +874,7 @@ impl Frame {
             self.bar(
                 [44, 143, 562, 7],
                 Some(100. * elapsed / run.duration),
-                p.accent,
+                p.indicator,
             );
             self.label(
                 [44, 151, 572, 26],
@@ -1228,7 +1252,15 @@ impl Frame {
                         } else {
                             v
                         },
-                        if k == a.sort { p.accent } else { 0x159bb3 },
+                        if k == a.sort {
+                            p.indicator
+                        } else {
+                            if p.dark {
+                                0x5ddde9
+                            } else {
+                                0x007e98
+                            }
+                        },
                     );
                 }
                 self.right(
@@ -1549,7 +1581,15 @@ impl Frame {
                     self.bar(
                         [x + 107, y + 11, 97, 8],
                         Some(pct),
-                        if device { p.accent } else { 0x0b9ab2 },
+                        if device {
+                            p.indicator
+                        } else {
+                            if p.dark {
+                                0x5ddde9
+                            } else {
+                                0x007e98
+                            }
+                        },
                     );
                     self.right([x + 204, y, 93, 30], l.unit(Some(sec), 1, "s"), 14, p.ink);
                     self.right([x + 298, y, 78, 30], l.unit(Some(pct), 1, "%"), 14, p.ink);
@@ -1695,9 +1735,12 @@ impl Canvas {
         let area = [0, 0, w, h];
         let (mut bg, mut border, color) = match b.style {
             Style::Disabled => (p.bg, p.bg, p.muted),
-            Style::Primary | Style::Choice(true) => (p.accent, p.accent, 0xffffff),
+            Style::Primary | Style::Choice(true) => {
+                (p.accent, if p.dark { 0x669dd8 } else { p.accent }, 0xffffff)
+            }
+            Style::Tab(true) if p.dark => (p.tint, p.indicator, p.ink),
             Style::Tab(true) if p.blue => (p.card, p.card, p.link),
-            Style::Tab(false) if p.blue => (0x0e459c, 0x0e459c, 0xe6f2ff),
+            Style::Tab(false) if p.blue => (p.header, p.header, 0xe6f2ff),
             Style::Tab(true) => (p.tint, p.tint, p.link),
             Style::Tab(false) => (p.card, p.card, p.muted),
             Style::Select | Style::Normal | Style::Choice(false) => (p.card, p.line, p.ink),
@@ -1705,16 +1748,20 @@ impl Canvas {
         };
         if state & ODS_SELECTED != 0 {
             bg = if bg == p.accent || (p.blue && matches!(b.style, Style::Tab(false))) {
-                0x104ca4
+                p.pressed
             } else {
                 p.tint
             };
         }
         if state & ODS_FOCUS != 0 && state & ODS_NOFOCUSRECT == 0 {
-            border = p.link;
+            border = if bg == p.accent || bg == p.header || bg == p.pressed {
+                0xffffff
+            } else {
+                p.link
+            };
         }
         let background = if p.blue && matches!(b.style, Style::Tab(_)) {
-            0x0e459c
+            p.header
         } else {
             p.card
         };
@@ -1733,13 +1780,20 @@ impl Canvas {
                 ([14, 0, w - 55, h], DT_LEFT)
             }
             Style::Switch(on) => {
-                let track = if on { p.accent } else { p.muted };
+                let track = if on {
+                    p.indicator
+                } else if p.dark {
+                    0x61728a
+                } else {
+                    p.muted
+                };
+                let dot = if p.dark && on { p.header } else { 0xffffff };
                 self.draw(&Item::Box([w - 46, 8, 46, 24], 12, track, track));
                 self.draw(&Item::Box(
                     [w - if on { 21 } else { 43 }, 11, 18, 18],
                     9,
-                    0xffffff,
-                    0xffffff,
+                    dot,
+                    dot,
                 ));
                 ([0, 0, w - 60, h], DT_RIGHT)
             }
@@ -1865,4 +1919,47 @@ pub unsafe fn refresh(hwnd: HWND, e: &App, dpi: i32) {
         }
     });
     InvalidateRect(hwnd, std::ptr::null(), 0);
+}
+
+#[cfg(test)]
+mod palette_tests {
+    use super::*;
+    fn luminance(c: Color) -> f64 {
+        let channel = |shift: u32| {
+            let v = ((c >> shift) & 255) as f64 / 255.0;
+            if v <= 0.04045 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
+    }
+    fn check(a: Color, b: Color, min: f64) {
+        let (x, y) = (luminance(a), luminance(b));
+        let ratio = (x.max(y) + 0.05) / (x.min(y) + 0.05);
+        assert!(ratio >= min, "{a:06x} on {b:06x} has contrast {ratio}");
+    }
+    #[test]
+    fn follows_system_and_keeps_saved_overrides_readable() {
+        assert_eq!(Theme::default(), Theme::System);
+        for system in [true, false] {
+            for theme in [Theme::System, Theme::Blue, Theme::Light, Theme::Dark] {
+                let p = Palette::resolve(theme, system);
+                assert_eq!(
+                    p.dark,
+                    theme == Theme::Dark || (theme == Theme::System && system)
+                );
+                for bg in [p.card, p.bg, p.tint] {
+                    for ink in [p.ink, p.link, p.muted] {
+                        check(ink, bg, 4.5);
+                    }
+                }
+                check(0xffffff, p.accent, 4.5);
+                check(0xe6f2ff, p.pressed, 4.5);
+                check(0xcadfff, p.header, 4.5);
+                check(p.indicator, p.tint, 3.0);
+            }
+        }
+    }
 }

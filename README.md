@@ -2,11 +2,11 @@
 
 # Laptop Power
 
-**[Download for Windows x64](https://github.com/Jirkas-prog/laptop-power/releases/download/v2.3.1/LaptopPower-2.3.1-x64.msi)** · [Release notes](https://github.com/Jirkas-prog/laptop-power/releases/tag/v2.3.1) · [SHA-256](https://github.com/Jirkas-prog/laptop-power/releases/download/v2.3.1/LaptopPower-2.3.1-x64.msi.sha256) · [Jirka Store](https://github.com/Jirkas-prog/jirka-store#readme)
+**[Download for Windows x64](https://github.com/Jirkas-prog/laptop-power/releases/download/v2.4.0/LaptopPower-2.4.0-x64.msi)** · [Release notes](https://github.com/Jirkas-prog/laptop-power/releases/tag/v2.4.0) · [SHA-256](https://github.com/Jirkas-prog/laptop-power/releases/download/v2.4.0/LaptopPower-2.4.0-x64.msi.sha256) · [Jirka Store](https://github.com/Jirkas-prog/jirka-store#readme)
 
 **A native Windows monitor for battery life, chip power and SSD activity.**
 
-Rust · Windows x64 · Czech and English · Per-user MSI · Version 2.3.1
+Rust · Windows x64 · Czech and English · Per-user MSI · Version 2.4.0
 
 [User guide](docs/User%20Guide.txt) · [Reading a comparison](#compare-two-workloads) · [Building the app](#build-and-test)
 
@@ -14,9 +14,15 @@ Rust · Windows x64 · Czech and English · Per-user MSI · Version 2.3.1
 
 *The images use the built-in demo. They contain synthetic readings.*
 
+## Appearance
+
+**Settings → Appearance** follows Windows by default. Choose **Dark** for the navy dashboard, **Blue** for a light dashboard with a blue header or **Light** for a neutral header.
+
+![Battery and drive readings in dark mode](docs/dark.png)
+
 ## Get started
 
-1. Open `LaptopPower-2.3.1-x64.msi`.
+1. Open `LaptopPower-2.4.0-x64.msi`.
 2. Launch **Spotřeba notebooku** from Start or the desktop. Both shortcuts keep the original Czech name.
 3. For English, select the last tab and choose **English**. Your language, appearance, sampling interval and preferred chart range are saved locally.
 4. To measure whole-laptop battery draw, disconnect the charger. After 30 seconds the overview estimates remaining time using the recent mean.
@@ -154,7 +160,7 @@ The last three directories stay outside Git. No network service or driver instal
 The MSI installs for the current Windows user. The installer and application are unsigned. Windows may show an unknown publisher warning. Download both files from this release and compare the checksum before running the installer. In PowerShell, open the folder containing the two files and run the following command.
 
 ```powershell
-$msi = 'LaptopPower-2.3.1-x64.msi'
+$msi = 'LaptopPower-2.4.0-x64.msi'
 $expected = (Get-Content -LiteralPath "$msi.sha256" -Raw).Split(' ')[0]
 if ((Get-FileHash -LiteralPath $msi -Algorithm SHA256).Hash -ne $expected) {
     throw 'The downloaded file differs from the release.'

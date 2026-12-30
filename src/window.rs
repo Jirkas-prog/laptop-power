@@ -411,15 +411,22 @@ fn export(path: PathBuf, e: &App, page: u32) -> std::io::Result<()> {
     }
     result
 }
-unsafe fn refresh_tray(hwnd: HWND, op: u32, e: &App) {
-    if tray(hwnd, op, &e.tip()) {
+unsafe fn refresh_tray(hwnd: HWND, op: u32, e: &App, last: &mut String) {
+    let tip = e.tip();
+    if op == NIM_MODIFY && tip == *last {
+        return;
+    }
+    if tray(hwnd, op, &tip) {
+        *last = tip;
         KillTimer(hwnd, TRAY_RETRY);
     } else {
+        last.clear();
         SetTimer(hwnd, TRAY_RETRY, 2000, None);
     }
 }
 
 unsafe fn events(hwnd: HWND, e: &mut App) {
+    let mut last_tip = String::new();
     let worker = (!e.demo).then(|| Worker::start(hwnd));
     let schedule = |e: &App, immediate: bool| {
         if let Some(worker) = &worker {
@@ -432,7 +439,7 @@ unsafe fn events(hwnd: HWND, e: &mut App) {
         }
     };
     if !e.demo {
-        refresh_tray(hwnd, NIM_ADD, e);
+        refresh_tray(hwnd, NIM_ADD, e, &mut last_tip);
     }
     schedule(e, true);
     let mut m: MSG = zeroed();
@@ -473,6 +480,7 @@ unsafe fn events(hwnd: HWND, e: &mut App) {
             id = menu(hwnd, e, id);
         }
         let mut save = false;
+        let mut sampled = false;
         match id {
             0 => continue,
             DATA => (),
@@ -725,8 +733,9 @@ unsafe fn events(hwnd: HWND, e: &mut App) {
                     );
                 }
             }
-            RECREATE_TRAY if !e.demo => refresh_tray(hwnd, NIM_ADD, e),
+            RECREATE_TRAY if !e.demo => refresh_tray(hwnd, NIM_ADD, e, &mut last_tip),
             DISPLAY_CHANGED => {
+                last_tip.clear();
                 let scale = window_scale(hwnd, GetDpiForWindow(hwnd));
                 let (w, h) = size(scale);
                 let r = work(hwnd);
@@ -740,23 +749,33 @@ unsafe fn events(hwnd: HWND, e: &mut App) {
                     SWP_NOACTIVATE | SWP_NOZORDER,
                 );
             }
-            RELOAD => window_icons(hwnd, GetDpiForWindow(hwnd)),
+            RELOAD => {
+                crate::shell::invalidate_theme();
+                window_icons(hwnd, GetDpiForWindow(hwnd));
+                if !e.demo {
+                    last_tip.clear();
+                    refresh_tray(hwnd, NIM_MODIFY, e, &mut last_tip);
+                }
+            }
             _ => continue,
         }
         // A modal dialog may already have dispatched the worker's notification.
         // Drain any queued samples as soon as the user returns.
         if let Some(worker) = &worker {
-            let mut changed = false;
             while let Ok(s) = worker.data.try_recv() {
                 e.push(s);
-                changed = true;
+                sampled = true;
             }
-            if changed {
+            if sampled {
                 if IsWindowVisible(hwnd) == 0 {
                     e.activity.clear();
                 }
-                refresh_tray(hwnd, NIM_MODIFY, e);
+                refresh_tray(hwnd, NIM_MODIFY, e, &mut last_tip);
             }
+        }
+        // A previous message may already have drained this sample.
+        if id == DATA && !sampled {
+            continue;
         }
         if save && !e.demo {
             if e.prefs.save().is_err() {
@@ -769,7 +788,7 @@ unsafe fn events(hwnd: HWND, e: &mut App) {
                     ),
                 );
             }
-            refresh_tray(hwnd, NIM_MODIFY, e);
+            refresh_tray(hwnd, NIM_MODIFY, e, &mut last_tip);
         }
         if IsWindowVisible(hwnd) != 0 {
             refresh(hwnd, e, window_scale(hwnd, GetDpiForWindow(hwnd)));

@@ -51,10 +51,10 @@ impl Lang {
 #[derive(Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize, Debug)]
 pub enum Theme {
     #[default]
+    System,
     Blue,
     Light,
     Dark,
-    System,
 }
 #[derive(Serialize, Deserialize, Debug, PartialEq)]
 #[serde(default)]

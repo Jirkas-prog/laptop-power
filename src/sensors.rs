@@ -217,7 +217,7 @@ impl Counter {
         }
         Self(h)
     }
-    fn values(&self) -> Values {
+    fn values(&self, buf: &mut Vec<u64>) -> Values {
         let mut values = Values::new();
         if self.0 == 0 {
             return values;
@@ -235,7 +235,9 @@ impl Counter {
                 if bytes == 0 || bytes > 16 * 1024 * 1024 {
                     return values;
                 }
-                let mut buf = vec![0u64; (bytes as usize).div_ceil(8)];
+                // All counters share one worker-local allocation. Only owned readings escape.
+                buf.clear();
+                buf.resize((bytes as usize).div_ceil(8), 0);
                 let ptr = buf.as_mut_ptr().cast::<PDH_FMT_COUNTERVALUE_ITEM_W>();
                 let status = PdhGetFormattedCounterArrayW(self.0, fmt, &mut bytes, &mut count, ptr);
                 if status == PDH_MORE_DATA {
@@ -284,14 +286,24 @@ impl Processes {
             start: at,
         }
     }
-    fn collect(&mut self, at: f64, gpu: &Values) -> Option<crate::activity::Batch> {
+    fn collect(
+        &mut self,
+        at: f64,
+        gpu: &Values,
+        scratch: &mut Vec<u64>,
+    ) -> Option<crate::activity::Batch> {
         let start = std::mem::replace(&mut self.start, at);
         if at <= start {
             return None;
         }
         let count =
             unsafe { windows_sys::Win32::System::Threading::GetActiveProcessorCount(u16::MAX) };
-        let rows = crate::activity::group(self.cpu.values(), self.io.values(), gpu, count);
+        let rows = crate::activity::group(
+            self.cpu.values(scratch),
+            self.io.values(scratch),
+            gpu,
+            count,
+        );
         Some(crate::activity::Batch {
             start,
             end: at,
@@ -309,6 +321,7 @@ impl Processes {
     }
 }
 pub struct Sensors {
+    scratch: Vec<u64>,
     processes: Option<Processes>,
     q: isize,
     energy: Counter,
@@ -334,6 +347,7 @@ impl Sensors {
         }
         let add = |p| Counter::new(q, p);
         let mut s = Self {
+            scratch: Vec::new(),
             processes: None,
             q,
             com,
@@ -425,9 +439,14 @@ impl Sensors {
             }
         }
         if s.mode == Mode::Battery && s.discharge.is_none() {
-            s.discharge = self.meter.values().get("_total").copied().and_then(watts);
+            s.discharge = self
+                .meter
+                .values(&mut self.scratch)
+                .get("_total")
+                .copied()
+                .and_then(watts);
         }
-        let en = self.energy.values();
+        let en = self.energy.values(&mut self.scratch);
         s.apu = ["apu power", "rapl_package0_pkg"]
             .iter()
             .find_map(|k| en.get(*k).copied().and_then(watts));
@@ -438,11 +457,16 @@ impl Sensors {
                 .sum(),
         );
         s.gpu_w = en.get("gpu power").copied().and_then(watts);
-        s.cpu = self.cpu.values().get("_total").copied().map(percentage);
+        s.cpu = self
+            .cpu
+            .values(&mut self.scratch)
+            .get("_total")
+            .copied()
+            .map(percentage);
         let mut engines = Values::new();
-        let gpu = self.gpu.values();
+        let gpu = self.gpu.values(&mut self.scratch);
         if let Some(p) = &mut self.processes {
-            s.apps = p.collect(s.at, &gpu);
+            s.apps = p.collect(s.at, &gpu, &mut self.scratch);
         }
         for (k, v) in gpu {
             if let Some((_, name)) = k.split_once("_luid_") {
@@ -450,9 +474,9 @@ impl Sensors {
             }
         }
         s.gpu = engines.into_values().reduce(f64::max).map(percentage);
-        let read = self.read.values();
-        let write = self.write.values();
-        let idle = self.idle.values();
+        let read = self.read.values(&mut self.scratch);
+        let write = self.write.values(&mut self.scratch);
+        let idle = self.idle.values(&mut self.scratch);
         let mut found = BTreeMap::new();
         for key in read.keys().chain(write.keys()).chain(idle.keys()) {
             let mut parts = key.split_whitespace();
@@ -497,6 +521,10 @@ impl Sensors {
             });
         }
         s.disks.sort_by(|a, b| a.letter.cmp(&b.letter));
+        // Avoid retaining a peak allocation after a short-lived surge in process count.
+        if self.scratch.capacity() > 65536 {
+            self.scratch = Vec::new();
+        }
         s
     }
 }

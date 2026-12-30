@@ -147,6 +147,9 @@ Minimize or press Escape to hide the window. Exit stops monitoring
 for this session without changing your sign-in preference.
 
 Settings offers Czech and English, four themes and a sampling interval.
+System follows the Windows app theme by default. Dark uses navy panels.
+Blue and Light keep a light background with a blue or neutral header.
+Previously saved choices are preserved.
 Auto samples every five seconds in the window and every ten seconds
 in the tray. Fixed intervals stay the same in both places.
 

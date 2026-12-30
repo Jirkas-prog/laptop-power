@@ -35,7 +35,19 @@ fn read_value(key: &str, name: &str, kind: u32, data: &mut [u16]) -> Option<usiz
     };
     (rc == ERROR_SUCCESS).then_some(size as usize / 2)
 }
+thread_local! { static SYSTEM_DARK: std::cell::Cell<Option<bool>>=const{std::cell::Cell::new(None)}; }
+pub fn invalidate_theme() {
+    SYSTEM_DARK.set(None)
+}
 pub fn system_dark() -> bool {
+    if let Some(value) = SYSTEM_DARK.get() {
+        return value;
+    }
+    let value = read_theme();
+    SYSTEM_DARK.set(Some(value));
+    value
+}
+fn read_theme() -> bool {
     let mut v = [0u16; 2];
     read_value(
         r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
