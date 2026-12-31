@@ -1,5 +1,6 @@
 #![windows_subsystem = "windows"]
 mod activity;
+mod dashboard;
 mod data;
 mod history;
 mod recording;
@@ -11,6 +12,7 @@ mod trace;
 mod trials;
 mod view;
 mod viewport;
+mod web;
 mod window;
 use data::*;
 use sensors::*;
@@ -51,8 +53,17 @@ struct App {
     times: ssd::Times,
     pipe: Option<trace::Pipe>,
     demo: bool,
+    live_preview: bool,
 }
 impl App {
+    fn preview() -> Self {
+        Self {
+            demo: true,
+            live_preview: true,
+            page: HOME,
+            ..Default::default()
+        }
+    }
     fn new(demo: bool) -> Self {
         let mut a = Self {
             demo,
@@ -64,6 +75,13 @@ impl App {
             a.recover(a.history.iter().take(91).cloned().collect());
             a.restore_origin = None;
             a.activity = activity::Activity::demo();
+            for (end, name) in [(91, "Test 1"), (181, "Test 2")] {
+                let samples = a.history.iter().take(end).cloned().collect();
+                if let Ok(mut trial) = trials::Trial::measure(&samples, 300.) {
+                    trial.name = name.into();
+                    a.bench.book.add(trial);
+                }
+            }
         } else {
             a.prefs = Prefs::load();
             a.startup = shell::startup();
@@ -281,6 +299,12 @@ impl App {
 fn main() {
     let args: Vec<_> = std::env::args().collect();
     let arg = args.get(1).map(String::as_str).unwrap_or_default();
+    #[cfg(feature = "preview")]
+    let arg = if matches!(arg, "--demo" | "--demo-native") {
+        arg
+    } else {
+        "--preview"
+    };
     if arg == "--trace" {
         if let Some(token) = args.get(2) {
             trace::helper(token);

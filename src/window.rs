@@ -1,5 +1,6 @@
 mod finder;
 use crate::trials::Issue;
+use crate::{dashboard, web};
 use crate::{data::*, sensors::*, shell::*, trace::Pipe, view::*, App};
 use std::{
     cell::RefCell,
@@ -77,7 +78,7 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
             flush_readings();
             return 1;
         }
-        WM_LBUTTONDOWN => {
+        WM_LBUTTONDOWN if !web::active() => {
             let viewport =
                 crate::viewport::Viewport::read(hwnd, window_scale(hwnd, GetDpiForWindow(hwnd)));
             if let Some((x, y)) = viewport.point(lp) {
@@ -129,6 +130,7 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
             return 0;
         }
         WM_SIZE if wp == SIZE_MINIMIZED as usize => send(HIDE),
+        WM_SIZE if web::active() => web::resize(hwnd),
         WM_SIZE => send(REFLOW),
         _ if msg != 0 && TASKBAR_CREATED.with(|&m| m == msg) => send(RECREATE_TRAY),
         WM_DPICHANGED => {
@@ -184,18 +186,23 @@ struct Worker {
 }
 impl Worker {
     fn start(hwnd: HWND, e: &mut App) -> Self {
-        let journal = match crate::history::Journal::open(
-            Prefs::path().parent().unwrap(),
-            now(),
-            crate::history::utc(),
-        ) {
-            Ok((log, history)) => {
-                e.recover(history);
-                Some(Arc::new(Mutex::new(log)))
-            }
-            Err(_) => {
-                e.storage_failed = true;
-                None
+        let isolated = e.live_preview;
+        let journal = if isolated {
+            None
+        } else {
+            match crate::history::Journal::open(
+                Prefs::path().parent().unwrap(),
+                now(),
+                crate::history::utc(),
+            ) {
+                Ok((log, history)) => {
+                    e.recover(history);
+                    Some(Arc::new(Mutex::new(log)))
+                }
+                Err(_) => {
+                    e.storage_failed = true;
+                    None
+                }
             }
         };
         JOURNAL.with_borrow_mut(|slot| *slot = journal.clone());
@@ -233,13 +240,14 @@ impl Worker {
                 immediate = false;
                 last = Instant::now();
                 let mut sample = sensors.sample(active);
-                let failed = journal.as_ref().is_none_or(|journal| {
-                    let Ok(mut log) = journal.lock() else {
-                        return true;
-                    };
-                    log.observe(&mut sample, crate::history::utc());
-                    log.failed
-                });
+                let failed = !isolated
+                    && journal.as_ref().is_none_or(|journal| {
+                        let Ok(mut log) = journal.lock() else {
+                            return true;
+                        };
+                        log.observe(&mut sample, crate::history::utc());
+                        log.failed
+                    });
                 if output.send((sample, failed)).is_err() {
                     break;
                 }
@@ -263,6 +271,21 @@ impl Worker {
         JOURNAL.with_borrow_mut(|slot| *slot = None);
     }
 }
+#[cfg(test)]
+pub(crate) fn preview_sample(hwnd: HWND, app: &mut App) {
+    assert!(app.live_preview && app.demo);
+    let worker = Worker::start(hwnd, app);
+    worker.request.send((5, false, true)).unwrap();
+    let (sample, failed) = worker
+        .data
+        .recv_timeout(std::time::Duration::from_secs(12))
+        .unwrap();
+    app.storage_failed = failed;
+    app.push(sample);
+    assert!(JOURNAL.with_borrow(Option::is_none));
+    worker.finish();
+}
+
 unsafe fn error(hwnd: HWND, l: Lang, msg: &str) {
     MessageBoxW(
         hwnd,
@@ -331,7 +354,7 @@ fn test_action(hwnd: HWND, e: &mut App, id: u32) -> Result<(), Issue> {
     use crate::trials::{Source, Trial, LENGTHS};
     let l = e.prefs.lang;
     let t = |a, b| l.t(a, b);
-    let anchor = || Some(unsafe { GetDlgItem(hwnd, id as i32) });
+    let anchor = || (!web::active()).then(|| unsafe { GetDlgItem(hwnd, id as i32) });
     if e.bench.locked {
         return Err(Issue::Unreadable);
     }
@@ -515,9 +538,21 @@ unsafe fn refresh_tray(hwnd: HWND, op: u32, e: &App, last: &mut String) {
     }
 }
 
-unsafe fn events(hwnd: HWND, e: &mut App) {
+unsafe fn render(hwnd: HWND, e: &App) {
+    if web::active() {
+        if web::ready() {
+            web::send(dashboard::snapshot(e));
+        }
+        crate::view::caption(hwnd, e);
+    } else {
+        refresh(hwnd, e, window_scale(hwnd, GetDpiForWindow(hwnd)));
+    }
+}
+
+unsafe fn events(hwnd: HWND, e: &mut App, native_demo: bool) {
+    let _apartment = web::Apartment::enter();
     let mut last_tip = String::new();
-    let worker = (!e.demo).then(|| Worker::start(hwnd, e));
+    let worker = (!e.demo || e.live_preview).then(|| Worker::start(hwnd, e));
     let schedule = |e: &App, immediate: bool| {
         if let Some(worker) = &worker {
             let visible = IsWindowVisible(hwnd) != 0;
@@ -548,7 +583,7 @@ unsafe fn events(hwnd: HWND, e: &mut App) {
             }
             continue;
         }
-        if finder::shortcut(&m)
+        if (!web::active() && finder::shortcut(&m))
             || (m.message == ACTION && m.hwnd == hwnd && m.wParam == FIND as usize)
         {
             finder = finder::Finder::open(hwnd, e.prefs.lang == Lang::Cs, commands(e));
@@ -558,6 +593,11 @@ unsafe fn events(hwnd: HWND, e: &mut App) {
             finder = None;
         }
         if m.message != ACTION || m.hwnd != hwnd {
+            if web::active() && m.hwnd != hwnd {
+                TranslateMessage(&m);
+                DispatchMessageW(&m);
+                continue;
+            }
             if m.message == WM_KEYDOWN && m.wParam == VK_RETURN as usize {
                 let focus = GetFocus();
                 if !focus.is_null() && GetParent(focus) == hwnd {
@@ -605,14 +645,33 @@ unsafe fn events(hwnd: HWND, e: &mut App) {
         if matches!(id, SELECT | DRIVE | QUICK) {
             id = menu(hwnd, e, id);
         }
+        if id == web::TIMEOUT as u32 {
+            web::expire(hwnd);
+            continue;
+        }
+        if id == web::FAILED {
+            if web::current(m.lParam as u64) {
+                web::fail(hwnd);
+            }
+            continue;
+        }
+        if id == web::REFRESH {
+            if IsWindowVisible(hwnd) != 0 {
+                render(hwnd, e);
+            }
+            continue;
+        }
         if id == REFLOW {
             if IsWindowVisible(hwnd) != 0 {
-                refresh(hwnd, e, window_scale(hwnd, GetDpiForWindow(hwnd)));
+                render(hwnd, e);
             }
             continue;
         }
         let mut save = false;
         let mut sampled = false;
+        let old_mode = e.last().mode;
+        let storage_failed = e.storage_failed;
+        let running_test = e.bench.run.is_some();
         match id {
             0 => continue,
             DATA => (),
@@ -661,7 +720,13 @@ unsafe fn events(hwnd: HWND, e: &mut App) {
                 if !e.demo {
                     e.activity.clear();
                 }
+                if e.demo {
+                    continue;
+                }
                 ShowWindow(hwnd, SW_HIDE);
+                if web::active() {
+                    web::close();
+                }
                 schedule(e, false);
                 continue;
             }
@@ -670,7 +735,7 @@ unsafe fn events(hwnd: HWND, e: &mut App) {
                 if id != OPEN || from_tray {
                     e.page = if id == OPEN { HOME } else { id };
                 }
-                if !e.demo && was_apps != (e.page == APPS) {
+                if (!e.demo || e.live_preview) && was_apps != (e.page == APPS) {
                     e.activity.clear();
                     if IsWindowVisible(hwnd) != 0 {
                         schedule(e, false);
@@ -678,7 +743,15 @@ unsafe fn events(hwnd: HWND, e: &mut App) {
                 }
                 if id == OPEN || from_tray {
                     let hidden = IsWindowVisible(hwnd) == 0;
-                    refresh(hwnd, e, window_scale(hwnd, GetDpiForWindow(hwnd)));
+                    if hidden && !native_demo && !web::fallback_active() {
+                        let dir = Prefs::path().with_file_name(if e.demo {
+                            "WebViewDemo"
+                        } else {
+                            "WebView"
+                        });
+                        web::open(hwnd, &dir, dashboard::html(), dashboard::command);
+                    }
+                    render(hwnd, e);
                     if IsIconic(hwnd) != 0 {
                         ShowWindow(hwnd, SW_RESTORE);
                     } else if IsWindowVisible(hwnd) == 0 {
@@ -852,7 +925,7 @@ unsafe fn events(hwnd: HWND, e: &mut App) {
                     }
                 }
             }
-            RESMON | HELP | HWINFO if !e.demo => {
+            HELP | RESMON | HWINFO if !e.demo || e.live_preview => {
                 let system =
                     PathBuf::from(std::env::var_os("WINDIR").unwrap_or_default()).join("System32");
                 let path = match id {
@@ -881,7 +954,7 @@ unsafe fn events(hwnd: HWND, e: &mut App) {
                 last_tip.clear();
                 if IsZoomed(hwnd) != 0 || !MonitorFromWindow(hwnd, MONITOR_DEFAULTTONULL).is_null()
                 {
-                    refresh(hwnd, e, window_scale(hwnd, GetDpiForWindow(hwnd)));
+                    render(hwnd, e);
                     continue;
                 }
                 let scale = window_scale(hwnd, GetDpiForWindow(hwnd));
@@ -919,11 +992,23 @@ unsafe fn events(hwnd: HWND, e: &mut App) {
                 if IsWindowVisible(hwnd) == 0 {
                     e.activity.clear();
                 }
-                refresh_tray(hwnd, NIM_MODIFY, e, &mut last_tip);
+                if !e.demo {
+                    refresh_tray(hwnd, NIM_MODIFY, e, &mut last_tip);
+                }
             }
         }
         // A previous message may already have drained this sample.
         if id == DATA && !sampled {
+            continue;
+        }
+        // Static panels need no data transfer on a routine measurement.
+        if id == DATA
+            && web::ready()
+            && !running_test
+            && old_mode == e.last().mode
+            && storage_failed == e.storage_failed
+            && (matches!(e.page, TESTS | SETTINGS) || (e.page == CHART && e.file.is_some()))
+        {
             continue;
         }
         if save && !e.demo {
@@ -940,7 +1025,7 @@ unsafe fn events(hwnd: HWND, e: &mut App) {
             refresh_tray(hwnd, NIM_MODIFY, e, &mut last_tip);
         }
         if IsWindowVisible(hwnd) != 0 {
-            refresh(hwnd, e, window_scale(hwnd, GetDpiForWindow(hwnd)));
+            render(hwnd, e);
         }
     }
     if !e.demo {
@@ -951,10 +1036,11 @@ unsafe fn events(hwnd: HWND, e: &mut App) {
     if let Some(worker) = worker {
         worker.finish();
     }
+    web::close();
     DestroyWindow(hwnd);
 }
 pub unsafe fn run(arg: &str) {
-    let preview = arg == "--demo";
+    let preview = matches!(arg, "--demo" | "--demo-native" | "--preview");
     let action = match arg {
         "--stop" | "--remove" => QUIT,
         "--tray" => 0,
@@ -988,7 +1074,11 @@ pub unsafe fn run(arg: &str) {
             return;
         }
     }
-    let mut app = App::new(preview);
+    let mut app = if arg == "--preview" {
+        App::preview()
+    } else {
+        App::new(preview)
+    };
     let class = if preview {
         w!("LaptopPowerPreview")
     } else {
@@ -1028,7 +1118,7 @@ pub unsafe fn run(arg: &str) {
     if action != 0 {
         PostMessageW(hwnd, ACTION, action as usize, 0);
     }
-    events(hwnd, &mut app);
+    events(hwnd, &mut app, arg == "--demo-native");
     if !preview {
         ReleaseMutex(single);
         CloseHandle(single);

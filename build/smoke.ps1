@@ -150,7 +150,7 @@ function Save-PowerScreen([string]$Name) {
 }
 $null=New-Item -ItemType Directory -Force -Path $Output
 $context=[PowerTest]::SetThreadDpiAwarenessContext(-4)
-$test=Start-Process -FilePath $Executable -ArgumentList '--demo' -PassThru -WindowStyle Hidden
+$test=Start-Process -FilePath $Executable -ArgumentList '--demo-native' -PassThru -WindowStyle Hidden
 try {
     for ($i=0;$i -lt 50;$i++) {
         $test.Refresh()

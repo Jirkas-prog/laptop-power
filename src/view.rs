@@ -2298,6 +2298,37 @@ pub unsafe fn draw_button(draw: &DRAWITEMSTRUCT) {
         }
     });
 }
+pub unsafe fn caption(hwnd: HWND, e: &App) {
+    let p = Palette::new(e.prefs.theme);
+    let dark = p.dark as i32;
+    DwmSetWindowAttribute(
+        hwnd,
+        DWMWA_USE_IMMERSIVE_DARK_MODE as u32,
+        (&dark as *const i32).cast(),
+        4,
+    );
+    let color = bgr(p.rail());
+    for attr in [DWMWA_CAPTION_COLOR, DWMWA_BORDER_COLOR] {
+        DwmSetWindowAttribute(hwnd, attr as u32, (&color as *const u32).cast(), 4);
+    }
+    let lang = e.prefs.lang;
+    let title = if e.live_preview {
+        format!(
+            "{} · {}",
+            lang.title(),
+            lang.t("Živý náhled bez ukládání", "Live preview without saving")
+        )
+    } else if e.demo {
+        format!(
+            "{} · {}",
+            lang.title(),
+            lang.t("Ukázková data", "Demo readings")
+        )
+    } else {
+        lang.title().into()
+    };
+    SetWindowTextW(hwnd, wide(&title).as_ptr());
+}
 pub unsafe fn refresh(hwnd: HWND, e: &App, dpi: i32) {
     let v = crate::viewport::Viewport::read(hwnd, dpi);
     let dpi = v.scale;
@@ -2332,19 +2363,7 @@ pub unsafe fn refresh(hwnd: HWND, e: &App, dpi: i32) {
         !e.storage_failed,
         &sections(e),
     );
-    let dark = frame.p.dark as i32;
-    DwmSetWindowAttribute(
-        hwnd,
-        DWMWA_USE_IMMERSIVE_DARK_MODE as u32,
-        (&dark as *const i32).cast(),
-        4,
-    );
-    let caption = bgr(frame.p.rail());
-    for attr in [DWMWA_CAPTION_COLOR, DWMWA_BORDER_COLOR] {
-        DwmSetWindowAttribute(hwnd, attr as u32, (&caption as *const u32).cast(), 4);
-    }
-    let title = e.prefs.lang.title();
-    SetWindowTextW(hwnd, wide(title).as_ptr());
+    caption(hwnd, e);
     FRAME.with(|cell| {
         cell.replace(Some(frame));
     });

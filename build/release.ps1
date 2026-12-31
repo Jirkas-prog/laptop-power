@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([switch]$Offline, [switch]$TestUI)
+param([switch]$Offline, [switch]$TestUI, [switch]$Preview)
 $ErrorActionPreference = 'Stop'
 Push-Location (Join-Path $PSScriptRoot '..')
 try {
@@ -44,15 +44,38 @@ try {
     if ($Offline) { $flags += '--offline' }
     cargo fmt --check
     if ($LASTEXITCODE) {throw 'Formatting check failed'}
+    # The GNU build loads the Microsoft loader next to the executable.
+    $metadata = cargo metadata @flags --filter-platform x86_64-pc-windows-gnu --format-version 1 | ConvertFrom-Json
+    if ($LASTEXITCODE) {throw 'Cannot resolve the WebView2 loader'}
+    $manifest = ($metadata.packages | Where-Object name -eq 'webview2-com-sys').manifest_path
+    $source = Join-Path (Split-Path $manifest) 'x64\WebView2Loader.dll'
+    $release = Join-Path $env:CARGO_TARGET_DIR 'release'
+    $null = New-Item -ItemType Directory -Force -Path $release
+    $loader = Join-Path $release 'WebView2Loader.dll'
+    Copy-Item -LiteralPath $source -Destination $loader
+    $previousPath = $env:PATH
+    $env:PATH = "$release;$env:PATH"
     cargo test @flags
     if ($LASTEXITCODE) {throw 'Unit tests failed'}
+    if ($TestUI) {
+        cargo test @flags hidden_dashboard -- --ignored
+        if ($LASTEXITCODE) {throw 'Dashboard integration test failed'}
+    }
+    $exe = Join-Path $release 'laptop-power.exe'
+    if ($Preview) {
+        cargo build --release @flags --features preview
+        if ($LASTEXITCODE) {throw 'Preview build failed'}
+        $out = New-Item -ItemType Directory -Force -Path 'tmp\ui-preview'
+        Copy-Item -LiteralPath $exe -Destination (Join-Path $out 'LaptopPower-Preview.exe')
+        Copy-Item -LiteralPath $loader,'docs\User Guide.txt','THIRD-PARTY-NOTICES.txt' -Destination $out
+        Get-ChildItem -LiteralPath $out
+        return
+    }
     cargo build --release @flags
     if ($LASTEXITCODE) {throw 'Build failed'}
-    $exe = Join-Path $env:CARGO_TARGET_DIR 'release\laptop-power.exe'
-    if ($TestUI) { & "$PSScriptRoot\smoke.ps1" -Executable $exe -TestExchange }
     $version = (Get-Item -LiteralPath $exe).VersionInfo.ProductVersion
     $msi = "LaptopPower-$version-x64.msi"
-    & $wix build 'installer\LaptopPower.wxs' -arch x64 -d "AppExe=$exe" -intermediateFolder 'tmp\wix-obj' -pdb 'tmp\LaptopPower.wixpdb' -o "tmp\$msi"
+    & $wix build 'installer\LaptopPower.wxs' -arch x64 -d "AppExe=$exe" -d "WebLoader=$loader" -intermediateFolder 'tmp\wix-obj' -pdb 'tmp\LaptopPower.wixpdb' -o "tmp\$msi"
     if ($LASTEXITCODE) {throw 'MSI build failed'}
     & $wix msi decompile "tmp\$msi" -o 'tmp\msi-test.wxs' -x 'tmp\msi-check'
     if ($LASTEXITCODE) {throw 'MSI verification failed'}
@@ -62,6 +85,9 @@ try {
     if ((Get-FileHash 'docs\User Guide.txt').Hash -ne (Get-FileHash 'tmp\msi-check\File\UserGuide').Hash) {
         throw 'User guide verification failed'
     }
+    if ((Get-FileHash $source).Hash -ne (Get-FileHash 'tmp\msi-check\File\WebLoader').Hash) {
+        throw 'WebView2 loader verification failed'
+    }
     [xml]$package = Get-Content 'tmp\msi-test.wxs' -Encoding UTF8 -Raw
     if ($package.Wix.Package.Version -ne $version) {throw 'Version mismatch'}
     Copy-Item -LiteralPath "tmp\$msi" -Destination "dist\$msi"
@@ -70,5 +96,6 @@ try {
     "$hash  $msi" | Set-Content -LiteralPath "dist\$msi.sha256" -Encoding ASCII
     Get-Item -LiteralPath "dist\$msi" | Select-Object FullName,Length
 } finally {
+    if ($previousPath) { $env:PATH = $previousPath }
     Pop-Location
 }

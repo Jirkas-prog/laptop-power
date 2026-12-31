@@ -1,4 +1,4 @@
-// Saved experiments contain aggregate readings only. They are separate from
+// Saved experiments contain summaries and timed power readings, separate from
 // the rolling session, process counters and the quick three-minute comparison.
 use crate::{
     data::{stats, History, Lang, Prefs, Series, GAP},
@@ -49,6 +49,9 @@ pub struct Trial {
     pub cpu: Metric,
     pub gpu: Metric,
     pub capacity: Metric,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    // Elapsed milliseconds from the requested start and measured watts.
+    pub samples: Vec<(u32, f64)>,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Issue {
@@ -143,6 +146,16 @@ impl Trial {
             source,
             watts,
             capacity: last.capacity,
+            samples: h
+                .iter()
+                .filter(|s| s.at >= last.at - seconds)
+                .filter_map(|s| {
+                    source
+                        .series()
+                        .read(s)
+                        .map(|w| (((s.at - (last.at - seconds)) * 1000.).round() as u32, w))
+                })
+                .collect(),
             chip: mean(Series::Chip),
             cores: mean(Series::CpuCores),
             cpu: mean(Series::Cpu).map(|p| p.clamp(0., 100.)),
@@ -165,6 +178,11 @@ impl Trial {
                 _ => c.is_ascii_digit(),
             })
             && (30.0..=21617.).contains(&self.seconds)
+            && self.samples.len() <= 20000
+            && self.samples.windows(2).all(|p| p[0].0 <= p[1].0)
+            && self.samples.iter().all(|(at, w)| {
+                *at <= (self.seconds * 1000.).round() as u32 && (0.0..=1000.).contains(w)
+            })
             && self.watts > 0.
             && self.watts <= 1000.
             && [self.chip, self.cores, self.capacity]
@@ -427,6 +445,22 @@ mod tests {
                 ..Default::default()
             })
             .collect()
+    }
+    #[test]
+    fn test_keeps_all_sample_times_and_short_peaks() {
+        let mut h = session();
+        for i in 61..=600 {
+            let mut sample = h.back().unwrap().clone();
+            sample.at = i as f64 * 5.;
+            h.push_back(sample);
+        }
+        h[444].discharge = Some(27.5);
+        let a = Trial::measure(&h, 3000.).unwrap();
+        let b: Trial = serde_json::from_slice(&serde_json::to_vec(&a).unwrap()).unwrap();
+        assert_eq!(b.samples.len(), 601);
+        assert_eq!(b.samples[444], (2220000, 27.5));
+        assert_eq!(b.samples.last(), Some(&(3000000, 10.)));
+        assert!(b.valid());
     }
     #[test]
     fn battery_effect_uses_one_capacity() {
