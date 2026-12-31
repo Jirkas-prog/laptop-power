@@ -51,6 +51,12 @@ window. Return to the original source or clear the baseline.
 
 03   Read the overview
 -------------------------------------------------------------------
+Select the battery draw or chip power card to change the chart.
+Choose a time range above the plot. More opens the full history.
+Use the sidebar to switch pages. Hover over an icon to read its name.
+Press Ctrl+K to find a page or a metric. Press Enter to open a result
+or Esc to return. You can resize or maximize the window.
+
   W       Power at the time of the reading.
   Wh      Energy. Remaining charge and full capacity appear together.
   APU     Package reading from a supported energy meter. It can include
@@ -150,7 +156,7 @@ When upgrading from a memory-only version, export its graph first.
 A running test, the quick baseline, process names and live SSD
 timers are not restored.
 
-Look for the blue lightning bolt near the clock or in the overflow
+Look for the mint leaf and lightning bolt near the clock or in the overflow
 menu. Hover for battery level, power and test progress. Left-click
 to open the window. Right-click for Overview, History, CSV export
 and Settings.
@@ -163,7 +169,7 @@ for this session without changing your sign-in preference.
 
 Settings offers Czech and English, four themes and a sampling interval.
 System follows the Windows app theme by default. Dark uses navy panels.
-Blue and Light keep a light background with a blue or neutral header.
+Blue uses a pale blue background. Light uses a neutral background.
 Previously saved choices are preserved.
 Auto samples every five seconds in the window and every ten seconds
 in the tray. Fixed intervals stay the same in both places.

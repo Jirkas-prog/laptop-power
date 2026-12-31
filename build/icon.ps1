@@ -3,102 +3,67 @@ using namespace System.Drawing.Drawing2D
 using namespace System.Drawing.Imaging
 using namespace System.IO
 
-# Rebuild the native multi-resolution icon from its vector paths.
+# The artwork uses a 100-unit square. Render each size separately for Windows.
 [CmdletBinding()]
 param(
     [string]$Output = (Join-Path $PSScriptRoot 'app.ico'),
     [string]$Preview
 )
 $ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName System.Drawing
+Add-Type -AssemblyName System.Drawing, WindowsBase, PresentationCore
 
-function New-PowerShield([single]$Scale, [single]$Shift) {
-    $p = [GraphicsPath]::new()
-    $p.AddArc(2,2,43,43,180,90)
-    $p.AddArc(55,2,43,43,270,90)
-    $p.AddArc(55,55,43,43,0,90)
-    $p.AddArc(2,55,43,43,90,90)
-    $p.CloseFigure()
-    $t = [Matrix]::new($Scale,0,0,$Scale,50*(1-$Scale),50*(1-$Scale)+$Shift)
-    $p.Transform($t)
-    $t.Dispose()
-    return $p
-}
-
-function New-PowerFrame([int]$Size) {
-    $n = [Math]::Max(640,$Size*5)
-    $canvas = [Bitmap]::new($n,$n, [PixelFormat]::Format32bppPArgb)
-    $g = [Graphics]::FromImage($canvas)
-    $g.ScaleTransform($n/100,$n/100)
-    $g.SmoothingMode = [SmoothingMode]::AntiAlias
-    $g.PixelOffsetMode = [PixelOffsetMode]::Half
-    $small = $Size -le 24
-    $edge = New-PowerShield 1 0
-    $rim = New-PowerShield 0.974 -0.6
-    $face = New-PowerShield $(if ($small) {0.974} else {0.925}) -0.2
-    $ink = [LinearGradientBrush]::new([Point]::new(34,0),[Point]::new(66,98),
-        [Color]::FromArgb(41,143,255),[Color]::FromArgb(1,48,153))
-    $g.FillPath($ink,$edge)
-    $ink.Dispose()
-    if (!$small) {
-        $rimLight = [LinearGradientBrush]::new([Point]::new(43,0),[Point]::new(57,95),
-            [Color]::FromArgb(195,237,255),[Color]::FromArgb(36,111,241))
-        $g.FillPath($rimLight,$rim)
-        $rimLight.Dispose()
+function New-Frame([int]$Size) {
+    $canvas = [Windows.Media.DrawingVisual]::new()
+    $dc = $canvas.RenderOpen()
+    $s = [Math]::Max(256, $Size * 2)
+    $dc.PushTransform([Windows.Media.ScaleTransform]::new($s/100.0,$s/100.0))
+    function Paint-Path([string]$Color, [string]$Data, [double]$Width=0) {
+        $brush = [Windows.Media.BrushConverter]::new().ConvertFromString("#$Color")
+        $pen = $null
+        if ($Width) {
+            $pen = [Windows.Media.Pen]::new($brush,$Width)
+            $pen.LineJoin = $pen.StartLineCap = $pen.EndLineCap = 'Round'
+            $brush = $null
+        }
+        $dc.DrawGeometry($brush, $pen, [Windows.Media.Geometry]::Parse($Data))
     }
-    $blue = [LinearGradientBrush]::new([Point]::new(22,4),[Point]::new(78,93),
-        [Color]::White,[Color]::Blue)
-    $stops = [ColorBlend]::new(4)
-    $stops.Colors = [Color[]]@([Color]::FromArgb(36,168,255),[Color]::FromArgb(11,115,253),
-        [Color]::FromArgb(21,83,225),[Color]::FromArgb(4,44,154))
-    $stops.Positions = [single[]]@(0,0.36,0.66,1)
-    $blue.InterpolationColors = $stops
-    $g.FillPath($blue,$face)
-    $blue.Dispose()
-    if (!$small) {
-        $g.SetClip($face)
-        $sweep = [GraphicsPath]::new()
-        $sweep.AddBezier(4,82, 55,75, 79,56, 95,13)
-        $sweep.AddLine(103,10, 102,99)
-        $sweep.AddLine(102,99, 0,99)
-        $sweep.CloseFigure()
-        $light = [LinearGradientBrush]::new([Point]::new(14,86),[Point]::new(97,16),
-            [Color]::FromArgb(20,0,38,172),[Color]::FromArgb(116,46,194,255))
-        $g.FillPath($light,$sweep)
-        $sweep.Dispose()
-        $light.Dispose()
-        $g.ResetClip()
+    function Paint-Dot($x,$y,$r,$color) {
+        $dc.DrawEllipse([Windows.Media.BrushConverter]::new().ConvertFromString("#$color"),$null,[Windows.Point]::new($x,$y),$r,$r)
     }
-    $rim.Dispose()
-    $face.Dispose()
-    $edge.Dispose()
-
-    $bolt=[GraphicsPath]::new()
-    $bolt.AddPolygon([PointF[]]@([PointF]::new(54,13),[PointF]::new(22,56),[PointF]::new(46,56),[PointF]::new(38,88),[PointF]::new(79,40),[PointF]::new(54,40),[PointF]::new(67,13)))
-    $bolt.CloseFigure()
-    if (!$small) {
-        $g.TranslateTransform(0,2)
-        $shadow=[SolidBrush]::new([Color]::FromArgb(96,0,30,125))
-        $g.FillPath($shadow,$bolt)
-        $shadow.Dispose()
-        $g.TranslateTransform(0,-2)
+    $ink='073F40'
+    $tile=[Windows.Media.LinearGradientBrush]::new([Windows.Media.Color]'#CCFFF0',[Windows.Media.Color]'#52D4B5',67.0)
+    $dc.DrawRoundedRectangle($tile,$null,[Windows.Rect]::new(1,1,98,98),24,24)
+    $fine=$Size -ge 36
+    $small=$Size -lt 24
+    # A lightning bolt in the fold of a pair of leaves.
+    Paint-Path $ink 'M20,67 Q3,41 28,12 Q57,14 69,33 Q80,29 89,30 Q89,81 51,86 Q33,86 24,76 L13,87 Q9,90 8,83 Z'
+    Paint-Path '3CAC94' 'M25,63 Q10,41 30,19 Q51,23 62,36 L53,39 31,28 43,44 Z'
+    Paint-Path '1B806F' 'M37,76 Q69,76 82,37 Q80,90 37,76'
+    Paint-Path 'FCFFF7' 'M55,21 L23,57 43,57 32,83 73,40 51,40 63,21 Z'
+    if ($fine) {
+        Paint-Path 'F7FFDD' 'M78,7 L80,14 87,16 80,18 78,25 76,18 69,16 76,14 Z'
+        Paint-Dot 15 20 2.4 'FFFFFF'
     }
-    $g.FillPath([Brushes]::White,$bolt)
-    $bolt.Dispose()
+    $dc.Pop()
+    $dc.Close()
+    $render=[Windows.Media.Imaging.RenderTargetBitmap]::new($s,$s,96,96,[Windows.Media.PixelFormats]::Pbgra32)
+    $render.Render($canvas)
+    $img=[Bitmap]::new($s,$s,[PixelFormat]::Format32bppPArgb)
+    $mem=$img.LockBits([Rectangle]::new(0,0,$s,$s),[ImageLockMode]::WriteOnly,$img.PixelFormat)
+    $render.CopyPixels([Windows.Int32Rect]::Empty,$mem.Scan0,$s*$mem.Stride,$mem.Stride)
+    $img.UnlockBits($mem)
+    $frame=[Bitmap]::new($Size,$Size)
+    $g=[Graphics]::FromImage($frame)
+    $g.InterpolationMode=[InterpolationMode]::HighQualityBicubic
+    $g.PixelOffsetMode=[PixelOffsetMode]::Half
+    $g.DrawImage($img,0,0,$Size,$Size)
     $g.Dispose()
-
-    $frame = [Bitmap]::new($Size,$Size,[PixelFormat]::Format32bppArgb)
-    $out = [Graphics]::FromImage($frame)
-    $out.InterpolationMode = [InterpolationMode]::HighQualityBicubic
-    $out.PixelOffsetMode = [PixelOffsetMode]::Half
-    $out.DrawImage($canvas,0,0,$Size,$Size)
-    $out.Dispose()
-    $canvas.Dispose()
+    $img.Dispose()
     return $frame
 }
 
 # Use 32-bit DIBs with matching AND masks for small images and PNG for large ones.
-function Get-PowerPayload([Bitmap]$Frame) {
+function Get-Payload([Bitmap]$Frame) {
     $size = $Frame.Width
     $stream = [MemoryStream]::new()
     if ($size -gt 48) {
@@ -129,6 +94,11 @@ function Get-PowerPayload([Bitmap]$Frame) {
     return ,$bytes
 }
 
+if ($Preview) {
+    $previewFrame = New-Frame 512
+    $previewFrame.Save($Preview,[ImageFormat]::Png)
+    $previewFrame.Dispose()
+}
 $sizes = 16,20,24,28,32,36,40,42,44,48,56,60,64,70,72,80,96,128,256
 $index = [MemoryStream]::new()
 $writer = [BinaryWriter]::new($index)
@@ -136,9 +106,8 @@ $writer.Write([int]65536)
 $writer.Write([uint16]$sizes.Count)
 $frames = [MemoryStream]::new()
 foreach ($s in $sizes) {
-    $frame = New-PowerFrame $s
-    $bytes = Get-PowerPayload $frame
-    if ($s -eq 256 -and $Preview) { [File]::WriteAllBytes($Preview,$bytes) }
+    $frame = New-Frame $s
+    $bytes = Get-Payload $frame
     $frame.Dispose()
     $writer.Write([byte]($s%256))
     $writer.Write([byte]($s%256))

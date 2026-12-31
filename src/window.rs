@@ -1,3 +1,4 @@
+mod finder;
 use crate::trials::Issue;
 use crate::{data::*, sensors::*, shell::*, trace::Pipe, view::*, App};
 use std::{
@@ -29,7 +30,8 @@ use windows_sys::{
 };
 
 const CLASS: *const u16 = w!("LaptopPowerWindow");
-const STYLE: u32 = WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
+const REFLOW: u32 = 180;
+const STYLE: u32 = WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN;
 
 const POLL: u32 = 51;
 const DATA: u32 = 52;
@@ -56,6 +58,11 @@ fn flush_readings() {
 }
 
 unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if matches!(msg, WM_COMMAND | WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX) {
+        if let Some(result) = finder::notify(hwnd, msg, wp, lp, view_dark()) {
+            return result;
+        }
+    }
     let send = |id: u32| {
         PostMessageW(hwnd, ACTION, id as usize, 0);
     };
@@ -71,11 +78,19 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
             return 1;
         }
         WM_LBUTTONDOWN => {
-            let scale = window_scale(hwnd, GetDpiForWindow(hwnd));
-            let x = (lp as u16 as i16 as i32 * 96 + scale / 2) / scale;
-            let y = ((lp >> 16) as u16 as i16 as i32 * 96 + scale / 2) / scale;
-            if (107..=807).contains(&x) && (175..=367).contains(&y) {
-                send(POINT_AT + (x - 107) as u32);
+            let viewport =
+                crate::viewport::Viewport::read(hwnd, window_scale(hwnd, GetDpiForWindow(hwnd)));
+            if let Some((x, y)) = viewport.point(lp) {
+                if (85..217).contains(&y) && (22..834).contains(&x) {
+                    match (x - 22) / 206 {
+                        0 => send(POWER_CARD),
+                        3 => send(CHIP_CARD),
+                        _ => (),
+                    }
+                }
+                if (107..=807).contains(&x) && (175..=367).contains(&y) {
+                    send(POINT_AT + (x - 107) as u32);
+                }
             }
         }
         WM_ERASEBKGND => return 1,
@@ -106,12 +121,19 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
             DEFERRED.with_borrow_mut(|pending| pending.push_back(wp));
             EndMenu();
         }
+        WM_GETMINMAXINFO => {
+            let m = &mut *(lp as *mut MINMAXINFO);
+            let scale = window_scale(hwnd, GetDpiForWindow(hwnd)).min(108);
+            let (w, h) = size((scale * 4 / 5).max(64));
+            m.ptMinTrackSize = POINT { x: w, y: h };
+            return 0;
+        }
         WM_SIZE if wp == SIZE_MINIMIZED as usize => send(HIDE),
+        WM_SIZE => send(REFLOW),
         _ if msg != 0 && TASKBAR_CREATED.with(|&m| m == msg) => send(RECREATE_TRAY),
         WM_DPICHANGED => {
             let rect = &*(lp as *const RECT);
-            let scale = window_scale(hwnd, (wp & 0xffff) as u32);
-            let (w, h) = size(scale);
+            let (w, h) = (rect.right - rect.left, rect.bottom - rect.top);
             SetWindowPos(
                 hwnd,
                 null_mut(),
@@ -133,8 +155,8 @@ unsafe fn size(dpi: i32) -> (i32, i32) {
     let mut r = RECT {
         left: 0,
         top: 0,
-        right: px(WIDTH, dpi),
-        bottom: px(HEIGHT, dpi),
+        right: px(WIDTH + crate::viewport::NAV, dpi),
+        bottom: px(HEIGHT + crate::viewport::TOP, dpi),
     };
     AdjustWindowRectExForDpi(&mut r, STYLE, 0, 0, dpi as u32);
     (r.right - r.left, r.bottom - r.top)
@@ -148,8 +170,8 @@ unsafe fn work(hwnd: HWND) -> RECT {
 }
 unsafe fn window_scale(hwnd: HWND, dpi: u32) -> i32 {
     let area = work(hwnd);
-    let max_x = (area.right - area.left - 24) * 96 / WIDTH;
-    let max_y = (area.bottom - area.top - 96) * 96 / HEIGHT;
+    let max_x = (area.right - area.left - 24) * 96 / (WIDTH + crate::viewport::NAV);
+    let max_y = (area.bottom - area.top - 96) * 96 / (HEIGHT + crate::viewport::TOP);
     (dpi as i32).min(max_x).min(max_y).max(72)
 }
 
@@ -511,6 +533,7 @@ unsafe fn events(hwnd: HWND, e: &mut App) {
     }
     schedule(e, true);
     let mut m: MSG = zeroed();
+    let mut finder = None;
     'main: loop {
         if let Some(command) = DEFERRED.with_borrow_mut(VecDeque::pop_front) {
             m.hwnd = hwnd;
@@ -518,6 +541,21 @@ unsafe fn events(hwnd: HWND, e: &mut App) {
             m.wParam = command;
         } else if GetMessageW(&mut m, null_mut(), 0, 0) <= 0 {
             break;
+        }
+        if let Some(action) = finder::Finder::<u32>::route(&mut finder, &m) {
+            if let Some(id) = action {
+                PostMessageW(hwnd, ACTION, id as usize, 0);
+            }
+            continue;
+        }
+        if finder::shortcut(&m)
+            || (m.message == ACTION && m.hwnd == hwnd && m.wParam == FIND as usize)
+        {
+            finder = finder::Finder::open(hwnd, e.prefs.lang == Lang::Cs, commands(e));
+            continue;
+        }
+        if m.message == ACTION && matches!(m.wParam as u32, HIDE | CLOSE | REFLOW | QUIT) {
+            finder = None;
         }
         if m.message != ACTION || m.hwnd != hwnd {
             if m.message == WM_KEYDOWN && m.wParam == VK_RETURN as usize {
@@ -540,12 +578,38 @@ unsafe fn events(hwnd: HWND, e: &mut App) {
         let mut id = m.wParam as u32;
         let l = e.prefs.lang;
         let t = |a, b| l.t(a, b);
+        if id == TO_CHART {
+            e.close_recording();
+            e.chart_metric(
+                if e.home_chip
+                    .unwrap_or(!matches!(e.last().mode, Mode::Battery | Mode::Charging))
+                {
+                    Series::Chip
+                } else if e.last().mode == Mode::Charging {
+                    Series::Charge
+                } else {
+                    Series::Draw
+                },
+            );
+            id = CHART;
+        }
+        id = match id {
+            TO_TESTS => TESTS,
+            TO_APPS => APPS,
+            _ => id,
+        };
         let from_tray = id == QUICK;
         if matches!(id, QUICK | SETTINGS) && !e.demo {
             e.startup = startup();
         }
         if matches!(id, SELECT | DRIVE | QUICK) {
             id = menu(hwnd, e, id);
+        }
+        if id == REFLOW {
+            if IsWindowVisible(hwnd) != 0 {
+                refresh(hwnd, e, window_scale(hwnd, GetDpiForWindow(hwnd)));
+            }
+            continue;
         }
         let mut save = false;
         let mut sampled = false;
@@ -615,7 +679,11 @@ unsafe fn events(hwnd: HWND, e: &mut App) {
                 if id == OPEN || from_tray {
                     let hidden = IsWindowVisible(hwnd) == 0;
                     refresh(hwnd, e, window_scale(hwnd, GetDpiForWindow(hwnd)));
-                    ShowWindow(hwnd, SW_RESTORE);
+                    if IsIconic(hwnd) != 0 {
+                        ShowWindow(hwnd, SW_RESTORE);
+                    } else if IsWindowVisible(hwnd) == 0 {
+                        ShowWindow(hwnd, SW_SHOW);
+                    }
                     if IsWindowVisible(hwnd) == 0 {
                         ShowWindow(hwnd, SW_SHOWNORMAL);
                     }
@@ -678,6 +746,11 @@ unsafe fn events(hwnd: HWND, e: &mut App) {
                 }
             }
             BACK_LIVE => e.close_recording(),
+            POWER_CARD | CHIP_CARD if e.page == HOME => e.home_chip = Some(id == CHIP_CARD),
+            RANGE..=22 if e.page == HOME => {
+                e.prefs.range = (id - RANGE) as usize;
+                save = true;
+            }
             RANGE..=22 => {
                 let range = (id - RANGE) as usize;
                 e.pin = None;
@@ -806,6 +879,11 @@ unsafe fn events(hwnd: HWND, e: &mut App) {
             RECREATE_TRAY if !e.demo => refresh_tray(hwnd, NIM_ADD, e, &mut last_tip),
             DISPLAY_CHANGED => {
                 last_tip.clear();
+                if IsZoomed(hwnd) != 0 || !MonitorFromWindow(hwnd, MONITOR_DEFAULTTONULL).is_null()
+                {
+                    refresh(hwnd, e, window_scale(hwnd, GetDpiForWindow(hwnd)));
+                    continue;
+                }
                 let scale = window_scale(hwnd, GetDpiForWindow(hwnd));
                 let (w, h) = size(scale);
                 let r = work(hwnd);

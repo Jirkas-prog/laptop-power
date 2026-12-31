@@ -2,27 +2,35 @@
 
 # Laptop Power
 
-**[Download for Windows x64](https://github.com/Jirkas-prog/laptop-power/releases/download/v2.5.0/LaptopPower-2.5.0-x64.msi)** · [Release notes](https://github.com/Jirkas-prog/laptop-power/releases/tag/v2.5.0) · [SHA-256](https://github.com/Jirkas-prog/laptop-power/releases/download/v2.5.0/LaptopPower-2.5.0-x64.msi.sha256) · [Jirka Store](https://github.com/Jirkas-prog/jirka-store#readme)
+**[Download for Windows x64](https://github.com/Jirkas-prog/laptop-power/releases/download/v2.6.0/LaptopPower-2.6.0-x64.msi)** · [Release notes](https://github.com/Jirkas-prog/laptop-power/releases/tag/v2.6.0) · [SHA-256](https://github.com/Jirkas-prog/laptop-power/releases/download/v2.6.0/LaptopPower-2.6.0-x64.msi.sha256) · [Jirka Hub](https://github.com/Jirkas-prog/jirka-store#readme)
 
 **A native Windows monitor for battery life, chip power and SSD activity.**
 
-Rust · Windows x64 · Czech and English · Per-user MSI · Version 2.5.0
+Rust · Windows x64 · Czech and English · Per-user MSI · Version 2.6.0
 
 [User guide](docs/User%20Guide.txt) · [Reading a comparison](#compare-two-workloads) · [Building the app](#build-and-test)
 
-![Overview showing battery draw, runtime, drive activity and the comparison control](docs/overview.png)
+![Overview showing battery draw, runtime, drive activity and the comparison control](docs/cards.png)
 
 *The images use the built-in demo. They contain synthetic readings.*
 
+## Explore the dashboard
+
+Version 2.6 adds an overview with four cards. Select the draw or chip card to switch the chart. The time selector changes the displayed interval. **More** opens live history for the selected metric. Missing readings leave gaps in the plot. Drive activity is a percentage of busy time.
+
+Resize or maximize the window to see more detail. Hover over the navigation icons or use **Ctrl+K** to find a tool. Search accepts Czech text without accents. Press Enter to open a result or Esc to close the search.
+
+The new interface uses the same sampling schedule.
+
 ## Appearance
 
-**Settings → Appearance** follows Windows by default. Choose **Dark** for the navy dashboard, **Blue** for a light dashboard with a blue header or **Light** for a neutral header.
+**Settings → Appearance** follows Windows by default. Choose **Dark** for the navy dashboard, **Blue** for a pale blue dashboard or **Light** for a neutral header.
 
 ![Battery and drive readings in dark mode](docs/dark.png)
 
 ## Get started
 
-1. Open `LaptopPower-2.5.0-x64.msi`.
+1. Open `LaptopPower-2.6.0-x64.msi`.
 2. Launch **Spotřeba notebooku** from Start or the desktop. Both shortcuts keep the original Czech name.
 3. For English, select the last tab and choose **English**. Your language, appearance, sampling interval and preferred chart range are saved locally.
 4. To measure whole-laptop battery draw, disconnect the charger. After 30 seconds the overview estimates remaining time using the recent mean.
@@ -120,7 +128,7 @@ Device states are sampled through Configuration Manager. D0 indicates an active 
 
 Choose Blue, Light, Dark or System. Auto sampling runs every five seconds in the window and every ten seconds in the tray. Fixed intervals of 2, 5 and 10 seconds are available. On a new installation, **Start with Windows** launches the monitor silently at sign-in. **Close to tray** keeps monitoring when you close the window. Both settings start enabled. Upgrades preserve your choices.
 
-Look for the blue lightning bolt near the clock or in the overflow menu. Hover to see battery level, power in watts and test progress. Left-click to open the window. Right-click to open the overview, view history, export readings, change settings or select **Exit**. Exiting stops monitoring for this session and leaves your startup choice in place. Minimize or press Escape to hide the window.
+Look for the mint leaf with a lightning bolt near the clock or in the overflow menu. Hover to see battery level, power in watts and test progress. Left-click to open the window. Right-click to open the overview, view history, export readings, change settings or select **Exit**. Exiting stops monitoring for this session and leaves your startup choice in place. Minimize or press Escape to hide the window.
 
 ### Files and privacy
 
@@ -174,7 +182,7 @@ The last three directories stay outside Git. No network service or driver instal
 The MSI installs for the current Windows user. The installer and application are unsigned. Windows may show an unknown publisher warning. Download both files from this release and compare the checksum before running the installer. In PowerShell, open the folder containing the two files and run the following command.
 
 ```powershell
-$msi = 'LaptopPower-2.5.0-x64.msi'
+$msi = 'LaptopPower-2.6.0-x64.msi'
 $expected = (Get-Content -LiteralPath "$msi.sha256" -Raw).Split(' ')[0]
 if ((Get-FileHash -LiteralPath $msi -Algorithm SHA256).Hash -ne $expected) {
     throw 'The downloaded file differs from the release.'

@@ -68,7 +68,6 @@ type Area = [i32; 4];
 #[derive(Clone, Copy)]
 struct Palette {
     bg: Color,
-    blue: bool,
     header: Color,
     pressed: Color,
     indicator: Color,
@@ -89,38 +88,36 @@ impl Palette {
         let dark = theme == Theme::Dark || (theme == Theme::System && system);
         if dark {
             Self {
-                blue: true,
-                header: 0x091d40,
-                pressed: 0x205791,
-                indicator: 0x8bc4ff,
-                bg: 0x101621,
-                card: 0x192333,
-                ink: 0xf2f6ff,
-                muted: 0xbdcde4,
-                line: 0x435875,
-                accent: 0x154989,
-                tint: 0x233f60,
-                link: 0x9fceff,
+                header: 0x103631,
+                pressed: 0x06574e,
+                indicator: 0x65deca,
+                bg: 0x0b0e13,
+                card: 0x141922,
+                ink: 0xf0f4fc,
+                muted: 0xa6b0c1,
+                line: 0x28313f,
+                accent: 0x04796e,
+                tint: 0x18312f,
+                link: 0x65deca,
                 dark,
             }
         } else {
             Self {
-                blue: theme != Theme::Light,
-                header: 0x0e459c,
-                pressed: 0x104ca4,
-                indicator: 0x155fd2,
-                bg: if theme != Theme::Light {
+                header: 0x103631,
+                pressed: 0x06574e,
+                indicator: 0x04796e,
+                bg: if theme == Theme::Blue {
                     0xe9f2ff
                 } else {
-                    0xf1f5fb
+                    0xf3f6fb
                 },
                 card: 0xffffff,
-                ink: 0x112746,
-                muted: 0x485f7e,
-                line: 0xd6e0ef,
-                accent: 0x155fd2,
-                tint: 0xe6efff,
-                link: 0x1157bb,
+                ink: 0x12223f,
+                muted: 0x4f627d,
+                line: 0xd6dfea,
+                accent: 0x04796e,
+                tint: 0xe0f6f1,
+                link: 0x007467,
                 dark,
             }
         }
@@ -130,12 +127,14 @@ impl Palette {
 enum Item {
     Brand(Area),
     Line(Vec<(i32, i32)>, Color),
+    AreaFill(Vec<(i32, i32)>, Color),
     Box(Area, i32, Color, Color),
     Label(Area, String, i32, i32, Color, u32),
 }
 #[derive(Clone, Copy)]
 enum Style {
-    Tab(bool),
+    Nav(bool, &'static str),
+    Find,
     Primary,
     Normal,
     Disabled,
@@ -161,7 +160,16 @@ thread_local! {static FRAME:RefCell<Option<Frame>>=const{RefCell::new(None)};}
 impl Frame {
     fn panel(&mut self, area: Area) {
         self.items
-            .push(Item::Box(area, 14, self.p.card, self.p.line));
+            .push(Item::Box(area, 10, self.p.card, self.p.line));
+        self.fill(
+            [area[0] + 8, area[1], area[2] - 16, 2],
+            1,
+            if self.p.dark {
+                self.p.tint
+            } else {
+                self.p.line
+            },
+        );
     }
     fn fill(&mut self, area: Area, r: i32, color: Color) {
         self.items.push(Item::Box(area, r, color, color));
@@ -195,55 +203,6 @@ impl Frame {
         let t = |a, b| l.t(a, b);
         let s = e.last();
         f.fill([0, 0, WIDTH, HEIGHT], 0, p.bg);
-        f.fill([0, 0, WIDTH, 76], 0, if p.blue { p.header } else { p.card });
-        f.items.push(Item::Brand([23, 16, 44, 44]));
-        f.label(
-            [75, 13, 229, 31],
-            l.title(),
-            if l == Lang::Cs { 20 } else { 22 },
-            700,
-            if p.blue { 0xffffff } else { p.ink },
-        );
-        f.label(
-            [76, 43, 222, 20],
-            if e.demo {
-                concat!("DEMO    /    ", env!("CARGO_PKG_VERSION"))
-            } else {
-                t("Měření v reálném čase", "Live power monitor")
-            },
-            13,
-            400,
-            if p.blue { 0xcadfff } else { p.muted },
-        );
-        for (i, title) in [
-            t("Přehled", "Overview"),
-            t("Aplikace", "Apps"),
-            t("Historie", "History"),
-            t("Testy", "Compare"),
-            "SSD",
-            t("Nastavení", "Settings"),
-        ]
-        .iter()
-        .enumerate()
-        {
-            let id = [HOME, APPS, CHART, TESTS, SSD, SETTINGS][i];
-            f.button(
-                id,
-                {
-                    let (x, w) = [
-                        (293, 87),
-                        (383, 86),
-                        (472, 88),
-                        (563, 94),
-                        (660, 66),
-                        (729, 105),
-                    ][i];
-                    [x, 18, w, 40]
-                },
-                *title,
-                Style::Tab(id == e.page),
-            );
-        }
         match e.page {
             APPS => f.activity(e),
             CHART => f.chart(e),
@@ -315,13 +274,8 @@ impl Frame {
         } else {
             t("Načítám senzory…", "Reading sensors…").into()
         };
-        f.label([61, 576, 286, 34], status, 14, 500, p.muted);
-        f.button(
-            HELP,
-            [350, 576, 108, 34],
-            t("Návod (EN)", "User guide"),
-            Style::Quiet,
-        );
+        f.label([61, 576, 391, 34], status, 14, 500, p.muted);
+
         if e.page == CHART && e.reviewing_previous {
             f.button(
                 EXPORT,
@@ -339,7 +293,12 @@ impl Frame {
         } else {
             f.button(
                 TRAY_HIDE,
-                [466, 576, if opened.is_some() { 153 } else { 165 }, 34],
+                [
+                    if e.page == HOME { 652 } else { 466 },
+                    576,
+                    if opened.is_some() { 153 } else { 165 },
+                    34,
+                ],
                 t("Skrýt do lišty", "Hide to tray"),
                 Style::Normal,
             );
@@ -354,7 +313,11 @@ impl Frame {
         } else {
             f.button(
                 EXPORT,
-                [642, 576, 175, 34],
+                if e.page == HOME {
+                    [478, 19, 166, 40]
+                } else {
+                    [642, 576, 175, 34]
+                },
                 if e.page == TESTS {
                     t("Export testů", "Export tests")
                 } else if e.page == APPS {
@@ -364,7 +327,9 @@ impl Frame {
                 } else {
                     t("Exportovat CSV", "Export CSV")
                 },
-                if (e.page == TESTS && !e.bench.book.entries.is_empty())
+                if e.page == HOME && fresh {
+                    Style::Normal
+                } else if (e.page == TESTS && !e.bench.book.entries.is_empty())
                     || (e.page != TESTS && fresh)
                 {
                     Style::Primary
@@ -388,152 +353,218 @@ impl Frame {
         let l = e.prefs.lang;
         let t = |a, b| l.t(a, b);
         let s = e.last();
-        let blue = if p.dark { 0x10386d } else { 0x1059bf };
-        let pale = 0xd7e9ff;
-        let white = 0xffffff;
-        self.fill([22, 96, 405, 188], 14, blue);
-        self.label([44, 110, 180, 25], l.mode(s), 16, 600, white);
-        self.right(
-            [221, 110, 184, 25],
-            format!(
-                "{}  /  {}",
-                l.num(s.remaining, 1),
-                l.unit(s.capacity, 1, "Wh")
-            ),
-            15,
-            pale,
-        );
-        self.label(
-            [43, 135, 156, 62],
-            l.unit(s.percent, 0, "%"),
-            43,
-            700,
-            white,
-        );
-        self.right(
-            [196, 137, 209, 40],
-            l.unit(s.discharge.or(s.charge), 2, "W"),
-            29,
-            white,
-        );
-        self.right(
-            [184, 176, 221, 22],
-            match s.mode {
-                Mode::Battery => t("Odběr z baterie", "Battery draw"),
-                Mode::Charging => t("Výkon nabíjení", "Charging power"),
-                _ => t("Odběr ze sítě neznámý", "AC draw unavailable"),
-            },
-            14,
-            pale,
-        );
-        self.fill(
-            [45, 209, 359, 9],
-            5,
-            if p.dark { 0x335889 } else { 0x2466b5 },
-        );
-        if let Some(percent) = s.percent {
-            self.fill([45, 209, (3.59 * percent).round() as i32, 9], 5, 0x9fe5ff);
-        }
-        let hint = match s.mode {
-            Mode::Battery => runtime(&e.history)
-                .map(|d| {
-                    format!(
-                        "{}  {d}     ·     {}  {}",
-                        t("Výdrž", "Runtime"),
-                        t("Průměr", "Mean"),
-                        l.unit(stats(&e.history, Series::Draw, 180., true).mean(), 1, "W")
-                    )
-                })
-                .unwrap_or_else(|| {
-                    t(
-                        "Odhad výdrže po 30 s souvislého měření",
-                        "Runtime needs 30 s of continuous readings",
-                    )
-                    .into()
-                }),
-            Mode::Charging => t(
-                "Nabíjení se nepočítá do spotřeby.",
-                "Charge power is excluded from battery draw.",
-            )
-            .into(),
-            Mode::Ac => t(
-                "Odběr notebooku lze měřit na baterii.",
-                "Unplug to measure total battery draw.",
-            )
-            .into(),
-            _ => t("Čekám na údaje o baterii…", "Waiting for battery data…").into(),
+        let draw = if s.mode == Mode::Charging {
+            Series::Charge
+        } else {
+            Series::Draw
         };
-        self.label([45, 232, 364, 31], hint, 15, 500, white);
-        self.panel([441, 96, 393, 188]);
+        let violet = if p.dark { 0xc2aaff } else { 0x6947c2 };
+        let amber = if p.dark { 0xf6c479 } else { 0x996018 };
+        let blue = if p.dark { 0x91caff } else { 0x0d59b5 };
         self.label(
-            [463, 111, 200, 34],
-            t("Příkon čipu", "Chip power"),
-            20,
+            [22, 10, 394, 34],
+            t("Přehled spotřeby", "Power overview"),
+            25,
             650,
             p.ink,
         );
-        self.right([662, 107, 150, 40], l.unit(s.apu, 2, "W"), 26, p.link);
         self.label(
-            [464, 145, 346, 26],
+            [22, 46, 412, 24],
             format!(
-                "{}   {}    ·    GPU   {}",
-                t("Jádra CPU", "CPU cores"),
-                l.unit(s.cores, 2, "W"),
-                l.unit(s.gpu_w, 2, "W")
+                "{}  ·  {} {} s",
+                l.mode(s),
+                t("Interval", "Interval"),
+                e.prefs.seconds(true)
             ),
             14,
             400,
             p.muted,
         );
-        for (i, (name, n)) in [("CPU", s.cpu), ("GPU", s.gpu)].iter().enumerate() {
-            let y = 183 + i as i32 * 42;
-            self.label([464, y, 52, 30], *name, 15, 600, p.ink);
-            self.bar(
-                [518, y + 11, 213, 8],
-                *n,
-                if i == 0 {
-                    p.indicator
+        self.button(
+            TO_TESTS,
+            [656, 19, 178, 40],
+            t("Porovnat testy", "Compare tests"),
+            Style::Primary,
+        );
+        let average = stats(&e.history, draw, 180., true).mean();
+        let metrics = [
+            (
+                "\u{e945}",
+                draw.name(l, s),
+                l.unit(draw.read(s), 2, "W"),
+                if s.mode == Mode::Ac {
+                    t("Odběr ze sítě neznámý", "AC draw unavailable").into()
                 } else {
-                    if p.dark {
-                        0x5ddde9
-                    } else {
-                        0x007e98
-                    }
+                    format!("{}  {}", t("Průměr", "Mean"), l.unit(average, 2, "W"))
                 },
+                p.link,
+            ),
+            (
+                "\u{e83f}",
+                t("Baterie", "Battery").into(),
+                l.unit(s.percent, 0, "%"),
+                format!(
+                    "{} / {}",
+                    l.num(s.remaining, 1),
+                    l.unit(s.capacity, 1, "Wh")
+                ),
+                blue,
+            ),
+            (
+                "\u{e823}",
+                t("Zbývající výdrž", "Time remaining").into(),
+                if s.mode == Mode::Battery {
+                    runtime(&e.history)
+                } else {
+                    None
+                }
+                .unwrap_or_else(|| "—".into()),
+                if s.mode != Mode::Battery {
+                    t("Pouze na baterii", "On battery only").into()
+                } else if runtime(&e.history).is_none() {
+                    t("Měřím prvních 30 s", "First 30 s of readings").into()
+                } else {
+                    t("Odhad podle odběru", "Based on battery draw").into()
+                },
+                amber,
+            ),
+            (
+                "\u{e950}",
+                t("Příkon čipu", "Chip power").into(),
+                l.unit(s.apu, 2, "W"),
+                format!(
+                    "CPU {}  GPU {}",
+                    l.unit(s.cores, 1, "W"),
+                    l.unit(s.gpu_w, 1, "W")
+                ),
+                violet,
+            ),
+        ];
+        for (i, (glyph, name, value, note, c)) in metrics.into_iter().enumerate() {
+            let x = 22 + 206 * i as i32;
+            self.panel([x, 85, 194, 132]);
+            self.fill([x + 8, 85, 178, 2], 1, c);
+            if i == 0 || i == 3 {
+                let active = e
+                    .home_chip
+                    .unwrap_or(!matches!(s.mode, Mode::Battery | Mode::Charging))
+                    == (i == 3);
+                self.label(
+                    [x + 170, 96, 23, 22],
+                    if active { "●" } else { "○" },
+                    14,
+                    600,
+                    c,
+                );
+            }
+            self.label([x + 14, 95, 24, 24], glyph, 16, ICON_FONT, c);
+            self.label([x + 38, 95, 132, 24], name, 14, 500, p.muted);
+            self.label([x + 14, 120, 168, 38], value, 25, 650, p.ink);
+            match i {
+                1 => self.bar([x + 14, 168, 166, 6], s.percent, c),
+                2 => self.plot(e, Series::Draw, 180., [x + 14, 160, 166, 20], c, false),
+                _ => self.plot(
+                    e,
+                    if i == 0 { draw } else { Series::Chip },
+                    180.,
+                    [x + 14, 160, 166, 20],
+                    c,
+                    false,
+                ),
+            }
+            self.label([x + 14, 183, 170, 25], note, 13, 400, p.muted);
+        }
+        self.panel([22, 231, 520, 213]);
+        let metric = if e
+            .home_chip
+            .unwrap_or(s.mode != Mode::Battery && s.mode != Mode::Charging)
+        {
+            Series::Chip
+        } else {
+            draw
+        };
+        let range = e.prefs.range.min(RANGES.len() - 1);
+        self.label(
+            [39, 243, 162, 32],
+            format!("{} · W", metric.name(l, s)),
+            15,
+            650,
+            p.ink,
+        );
+        for (i, name) in ["3 min", "15 min", "1 h", "6 h"].iter().enumerate() {
+            self.button(
+                RANGE + i as u32,
+                [205 + i as i32 * 65, 243, 60, 32],
+                *name,
+                Style::Choice(i == range),
             );
-            self.right([731, y, 80, 30], l.unit(*n, 1, "%"), 15, p.ink);
         }
-        self.panel([22, 298, 812, 146]);
-        self.label([44, 311, 230, 30], t("Disky", "Drives"), 20, 650, p.ink);
+        self.button(
+            TO_CHART,
+            [470, 243, 56, 32],
+            t("Detail", "More"),
+            Style::Quiet,
+        );
+        self.plot(
+            e,
+            metric,
+            RANGES[range],
+            [78, 296, 440, 108],
+            if metric == Series::Chip {
+                violet
+            } else {
+                p.indicator
+            },
+            true,
+        );
+        self.panel([554, 231, 280, 213]);
+        self.label(
+            [571, 243, 133, 32],
+            t("Vytížení", "Utilization"),
+            18,
+            650,
+            p.ink,
+        );
+        self.button(
+            TO_APPS,
+            [716, 243, 102, 32],
+            t("Aplikace", "Apps"),
+            Style::Quiet,
+        );
+        for (i, (label, value, c)) in [("CPU", s.cpu, p.indicator), ("GPU", s.gpu, violet)]
+            .into_iter()
+            .enumerate()
+        {
+            let y = 282 + i as i32 * 33;
+            self.label([572, y, 48, 26], label, 14, 600, p.ink);
+            self.bar([619, y + 10, 117, 6], value, c);
+            self.right([739, y, 78, 26], l.unit(value, 1, "%"), 14, p.ink);
+        }
         if s.disks.len() > 2 {
-            self.button(NEXT, [244, 308, 90, 31], t("Další", "Next"), Style::Normal);
-        }
-        for (x, w, title) in [
-            (357, 178, t("Aktivita", "Activity")),
-            (541, 128, t("Čtení", "Read")),
-            (682, 129, t("Zápis", "Write")),
-        ] {
-            self.right([x, 312, w, 30], title, 14, p.muted);
+            self.button(NEXT, [742, 401, 76, 30], t("Další", "Next"), Style::Quiet);
         }
         if s.disks.is_empty() {
             self.label(
-                [44, 363, 688, 36],
+                [572, 350, 240, 30],
                 t("Čekám na data disků…", "Waiting for disk counters…"),
-                15,
+                14,
                 400,
                 p.muted,
             );
         }
         for (i, d) in s.disks.iter().skip(e.offset).take(2).enumerate() {
-            let y = 349 + 42 * i as i32;
-            self.fill([43, y, 54, 31], 7, p.tint);
-            self.label([56, y, 40, 31], &d.letter, 16, 700, p.link);
-            self.label([110, y, 239, 31], &d.name, 15, 600, p.ink);
-            self.bar([357, y + 12, 100, 7], d.active, p.indicator);
-            self.right([458, y, 77, 31], l.unit(d.active, 1, "%"), 15, p.ink);
-            self.right([542, y, 127, 31], l.unit(d.read, 2, "MB/s"), 15, p.ink);
-            self.right([681, y, 130, 31], l.unit(d.write, 2, "MB/s"), 15, p.ink);
+            let y = 348 + i as i32 * 29;
+            self.label([572, y, 48, 26], &d.letter, 14, 600, p.ink);
+            self.bar([619, y + 10, 117, 6], d.active, amber);
+            self.right([739, y, 78, 26], l.unit(d.active, 1, "%"), 14, p.ink);
         }
+        self.label(
+            [572, 405, 168, 22],
+            t("Aktivní čas disků", "Drive active time"),
+            13,
+            400,
+            p.muted,
+        );
         self.panel([22, 458, 812, 94]);
         let current = Reference::new(&e.history);
         let metric = if s.mode == Mode::Battery {
@@ -1671,6 +1702,304 @@ impl Frame {
     }
 }
 
+pub const TO_TESTS: u32 = 70;
+pub const TO_CHART: u32 = 71;
+pub const TO_APPS: u32 = 72;
+pub const POWER_CARD: u32 = 73;
+pub const CHIP_CARD: u32 = 74;
+
+fn sections(e: &App) -> [(u32, &'static str, &'static str, bool); 7] {
+    let l = e.prefs.lang;
+    [
+        (HOME, l.t("Přehled", "Overview"), "\u{e80f}", e.page == HOME),
+        (
+            CHART,
+            l.t("Historie", "History"),
+            "\u{e81c}",
+            e.page == CHART,
+        ),
+        (
+            TESTS,
+            l.t("Porovnání testů", "Compare tests"),
+            "\u{e9d9}",
+            e.page == TESTS,
+        ),
+        (
+            APPS,
+            l.t("Aplikace", "Applications"),
+            "\u{e71d}",
+            e.page == APPS,
+        ),
+        (
+            SSD,
+            l.t("Disky SSD", "SSD activity"),
+            "\u{eda2}",
+            e.page == SSD,
+        ),
+        (
+            SETTINGS,
+            l.t("Nastavení", "Settings"),
+            "\u{e713}",
+            e.page == SETTINGS,
+        ),
+        (HELP, l.t("Návod (EN)", "User guide"), "\u{e897}", false),
+    ]
+}
+pub fn commands(e: &App) -> Vec<(String, u32)> {
+    let mut list: Vec<_> = sections(e).map(|(id, s, _, _)| (s.to_string(), id)).into();
+    let l = e.prefs.lang;
+    for (cs, en, id) in [
+        ("Odběr a výdrž baterie", "Battery draw and runtime", HOME),
+        ("Graf a soubory CSV", "Chart and CSV recordings", CHART),
+        (
+            "CPU, GPU a aktivita aplikací",
+            "CPU, GPU and app activity",
+            APPS,
+        ),
+        (
+            "Jazyk, vzhled a interval měření",
+            "Language, theme and sampling interval",
+            SETTINGS,
+        ),
+        ("Spouštět při přihlášení", "Start at sign-in", SETTINGS),
+    ] {
+        list.push((l.t(cs, en).into(), id));
+    }
+    list
+}
+impl Frame {
+    // Limit home page plots to the visible interval. Break the line on resume or missing samples.
+    fn plot(
+        &mut self,
+        e: &App,
+        series: Series,
+        seconds: f64,
+        rect: Area,
+        color: Color,
+        axes: bool,
+    ) {
+        let [x, y, w, h] = rect;
+        let l = e.prefs.lang;
+        let last = e.last().at;
+        let recent = || {
+            e.history
+                .iter()
+                .rev()
+                .take_while(|s| last - s.at <= seconds)
+        };
+        let max = recent().filter_map(|s| series.read(s)).reduce(f64::max);
+        if max.is_none() {
+            if axes {
+                self.label(
+                    rect,
+                    l.t(
+                        "Pro tuto veličinu nejsou data.",
+                        "No readings for this metric.",
+                    ),
+                    14,
+                    400,
+                    self.p.muted,
+                );
+            }
+            return;
+        }
+        let top = (max.unwrap_or_default() / 2.).ceil().max(1.) * 2.;
+        if axes {
+            for i in 0..=2 {
+                let b = y + i * h / 2;
+                self.right(
+                    [x - 50, b - 10, 42, 20],
+                    l.num(Some(top * (2 - i) as f64 / 2.), 0),
+                    12,
+                    self.p.muted,
+                );
+                self.fill([x, b, w, 1], 0, self.p.line);
+            }
+            self.label(
+                [x, y + h + 5, 158, 24],
+                format!("−{} min", seconds as i32 / 60),
+                13,
+                400,
+                self.p.muted,
+            );
+            self.right(
+                [x + w - 108, y + h + 5, 108, 24],
+                l.t("Teď", "Now"),
+                13,
+                self.p.muted,
+            );
+        }
+        let mut points = vec![];
+        let mut draw = |points: &mut Vec<(i32, i32)>| {
+            if axes && points.len() >= 2 {
+                let mut fill = points.clone();
+                fill.push((points[points.len() - 1].0, y + h));
+                fill.push((points[0].0, y + h));
+                let shade = match (self.p.dark, color == self.p.indicator) {
+                    (true, true) => 0x163736,
+                    (true, false) => 0x2a2840,
+                    (false, true) => 0xdaf6ef,
+                    (false, false) => 0xeee9fc,
+                };
+                self.items.push(Item::AreaFill(fill, shade));
+            }
+            self.items.push(Item::Line(std::mem::take(points), color));
+        };
+        let mut after = None;
+        let mut discontinuity = false;
+        for s in recent() {
+            let n = series.read(s);
+            if (discontinuity || n.is_none() || after.is_some_and(|at: f64| at - s.at > GAP))
+                && !points.is_empty()
+            {
+                draw(&mut points);
+            }
+            if let Some(value) = n {
+                let pos = x + w - ((last - s.at) * w as f64 / seconds).round() as i32;
+                let level = y + h - (h as f64 * (value / top).clamp(0., 1.)).round() as i32;
+                if points.last() != Some(&(pos, level)) {
+                    points.push((pos, level));
+                }
+            }
+            after = Some(s.at);
+            discontinuity = s.restart;
+        }
+        if !points.is_empty() {
+            draw(&mut points);
+        }
+    }
+}
+
+pub const FIND: u32 = 151;
+const ICON_FONT: i32 = -1;
+pub fn view_dark() -> bool {
+    FRAME.with_borrow(|cell| cell.as_ref().is_some_and(|f| f.p.dark))
+}
+impl Palette {
+    fn rail(self) -> Color {
+        if self.dark {
+            0x10141a
+        } else {
+            self.card
+        }
+    }
+}
+
+// Let the OS track hover on native controls. No polling timer.
+unsafe fn hint(hwnd: HWND, ctl: HWND, label: &[u16], created: bool) {
+    let mut tips = GetPropW(hwnd, w!("RailTips")) as HWND;
+    if tips.is_null() {
+        tips = CreateWindowExW(
+            WS_EX_TOPMOST,
+            w!("tooltips_class32"),
+            std::ptr::null(),
+            WS_POPUP | TTS_ALWAYSTIP | TTS_NOPREFIX,
+            0,
+            0,
+            0,
+            0,
+            hwnd,
+            null_mut(),
+            null_mut(),
+            std::ptr::null(),
+        );
+        if tips.is_null() {
+            return;
+        }
+        SetPropW(hwnd, w!("RailTips"), tips);
+    }
+    let mut info: TTTOOLINFOW = zeroed();
+    info.cbSize = std::mem::size_of::<TTTOOLINFOW>() as u32;
+    info.hwnd = hwnd;
+    info.uId = ctl as usize;
+    info.uFlags = TTF_IDISHWND | TTF_SUBCLASS;
+    info.lpszText = label.as_ptr().cast_mut();
+    SendMessageW(
+        tips,
+        if created {
+            TTM_ADDTOOLW
+        } else {
+            TTM_UPDATETIPTEXTW
+        },
+        0,
+        &info as *const _ as isize,
+    );
+}
+
+impl Frame {
+    fn chrome(
+        &mut self,
+        v: crate::viewport::Viewport,
+        title: &str,
+        placeholder: &str,
+        status: &str,
+        ok: bool,
+        tabs: &[(u32, &str, &'static str, bool)],
+    ) {
+        use crate::viewport::{NAV, TOP};
+        let p = self.p;
+        self.fill([0, 0, NAV, v.h + 1], 0, p.rail());
+        self.fill([NAV - 1, 0, 1, v.h], 0, p.line);
+        self.fill([NAV, 0, v.w - NAV + 2, TOP], 0, p.rail());
+        self.fill([0, TOP - 1, v.w, 1], 0, p.line);
+        self.items.push(Item::Brand([18, 13, 36, 36]));
+        let (first, second) = title.split_once(' ').unwrap_or((title, ""));
+        let start = match first {
+            "Spotřeba" => 88,
+            "Laptop" => 66,
+            _ => 0,
+        };
+        if start > 0 {
+            self.label([NAV + 19, 0, start, TOP], first, 18, 650, p.ink);
+            self.label([NAV + 19 + start, 0, 122, TOP], second, 18, 650, p.link);
+        } else {
+            self.label([NAV + 19, 0, 204, TOP], title, 18, 650, p.ink);
+        }
+        let sx = NAV + 222;
+        let end = v.w - 208;
+        self.button(
+            FIND,
+            [sx, 11, (end - sx).min(760), 40],
+            placeholder,
+            Style::Find,
+        );
+        self.fill(
+            [end + 23, 27, 9, 9],
+            5,
+            if ok {
+                if p.dark {
+                    0x51dfb1
+                } else {
+                    0x008468
+                }
+            } else {
+                0xe69d2c
+            },
+        );
+        self.label([end + 43, 0, 155, TOP], status, 14, 500, p.muted);
+        for (i, &(id, label, glyph, selected)) in tabs.iter().enumerate() {
+            let y = if i >= tabs.len() - 2 {
+                v.h - 108 + (i + 2 - tabs.len()) as i32 * 48
+            } else {
+                TOP + 14 + i as i32 * 48 + if i >= 3 { 16 } else { 0 }
+            };
+            if i == 3 {
+                self.fill([16, y - 11, 40, 1], 0, p.line);
+            }
+            self.button(id, [11, y, 50, 42], label, Style::Nav(selected, glyph));
+            if selected && id != HOME {
+                self.label(
+                    [v.x(22), TOP + 3, v.w - NAV - 60, v.y(74) - TOP],
+                    label,
+                    25,
+                    650,
+                    p.ink,
+                );
+            }
+        }
+    }
+}
+
 fn bgr(c: Color) -> u32 {
     c.swap_bytes() >> 8
 }
@@ -1687,6 +2016,22 @@ impl Canvas {
         let dc = self.dc;
         let a = match item {
             Item::Brand(a) | Item::Box(a, ..) | Item::Label(a, ..) => a,
+            Item::AreaFill(points, color) => {
+                let shape: Vec<POINT> = points
+                    .iter()
+                    .map(|(x, y)| POINT {
+                        x: px(*x, self.dpi),
+                        y: px(*y, self.dpi),
+                    })
+                    .collect();
+                let old = SelectObject(dc, GetStockObject(DC_BRUSH));
+                let pen = SelectObject(dc, GetStockObject(NULL_PEN));
+                SetDCBrushColor(dc, bgr(*color));
+                Polygon(dc, shape.as_ptr(), shape.len() as i32);
+                SelectObject(dc, pen);
+                SelectObject(dc, old);
+                return;
+            }
             Item::Line(points, color) => {
                 let pen = CreatePen(PS_SOLID, px(2, self.dpi), bgr(*color));
                 let old = SelectObject(dc, pen);
@@ -1727,7 +2072,7 @@ impl Canvas {
                     DI_NORMAL,
                 );
             }
-            Item::Line(..) => unreachable!(),
+            Item::Line(..) | Item::AreaFill(..) => unreachable!(),
             Item::Box(_, radius, fill, line) => {
                 let brush = GetStockObject(DC_BRUSH);
                 let old = SelectObject(dc, brush);
@@ -1764,25 +2109,78 @@ impl Canvas {
     unsafe fn button(&self, b: &Button, p: Palette, state: u32) {
         let [_, _, w, h] = b.area;
         let area = [0, 0, w, h];
+        let focus = state & ODS_FOCUS != 0 && state & ODS_NOFOCUSRECT == 0;
+        let rail = p.rail();
+        if let Style::Nav(on, glyph) = b.style {
+            let fill = if on || state & ODS_SELECTED != 0 {
+                p.tint
+            } else {
+                rail
+            };
+            self.draw(&Item::Box(area, 0, rail, rail));
+            self.draw(&Item::Box(
+                area,
+                10,
+                fill,
+                if focus { p.link } else { fill },
+            ));
+            if on {
+                self.draw(&Item::Box([0, 8, 3, h - 16], 2, p.indicator, p.indicator));
+            }
+            self.draw(&Item::Label(
+                area,
+                glyph.into(),
+                20,
+                ICON_FONT,
+                if on { p.link } else { p.muted },
+                DT_CENTER,
+            ));
+            return;
+        }
+        if matches!(b.style, Style::Find) {
+            let fill = if p.dark { 0x1b222e } else { 0xedf2f8 };
+            self.draw(&Item::Box(area, 0, rail, rail));
+            self.draw(&Item::Box(
+                area,
+                h / 2,
+                fill,
+                if focus { p.link } else { fill },
+            ));
+            self.draw(&Item::Label(
+                [1, 0, 40, h],
+                "\u{e721}".into(),
+                16,
+                ICON_FONT,
+                p.muted,
+                DT_CENTER,
+            ));
+            self.draw(&Item::Label(
+                [40, 0, w - 110, h],
+                b.caption.clone(),
+                14,
+                400,
+                p.muted,
+                DT_LEFT,
+            ));
+            self.draw(&Item::Label(
+                [w - 68, 0, 56, h],
+                "Ctrl K".into(),
+                12,
+                600,
+                p.muted,
+                DT_CENTER,
+            ));
+            return;
+        }
         let (mut bg, mut border, color) = match b.style {
             Style::Disabled => (p.bg, p.bg, p.muted),
-            Style::Primary | Style::Choice(true) => {
-                (p.accent, if p.dark { 0x669dd8 } else { p.accent }, 0xffffff)
-            }
-            Style::Tab(true) if p.dark => (p.tint, p.indicator, p.ink),
-            Style::Tab(true) if p.blue => (p.card, p.card, p.link),
-            Style::Tab(false) if p.blue => (p.header, p.header, 0xe6f2ff),
-            Style::Tab(true) => (p.tint, p.tint, p.link),
-            Style::Tab(false) => (p.card, p.card, p.muted),
+            Style::Primary | Style::Choice(true) => (p.accent, p.accent, 0xffffff),
+            Style::Nav(..) | Style::Find => unreachable!(),
             Style::Select | Style::Normal | Style::Choice(false) => (p.card, p.line, p.ink),
             Style::Quiet | Style::Switch(_) => (p.card, p.card, p.link),
         };
         if state & ODS_SELECTED != 0 {
-            bg = if bg == p.accent || (p.blue && matches!(b.style, Style::Tab(false))) {
-                p.pressed
-            } else {
-                p.tint
-            };
+            bg = if bg == p.accent { p.pressed } else { p.tint };
         }
         if state & ODS_FOCUS != 0 && state & ODS_NOFOCUSRECT == 0 {
             border = if bg == p.accent || bg == p.header || bg == p.pressed {
@@ -1791,11 +2189,7 @@ impl Canvas {
                 p.link
             };
         }
-        let background = if p.blue && matches!(b.style, Style::Tab(_)) {
-            p.header
-        } else {
-            p.card
-        };
+        let background = p.card;
         self.draw(&Item::Box(area, 0, background, background));
         self.draw(&Item::Box(area, 8, bg, border));
         let (text_area, align) = match b.style {
@@ -1847,7 +2241,7 @@ unsafe fn make_font(size: i32, weight: i32, scale: i32) -> HFONT {
         0,
         0,
         0,
-        weight,
+        if weight == ICON_FONT { 400 } else { weight },
         0,
         0,
         0,
@@ -1856,7 +2250,11 @@ unsafe fn make_font(size: i32, weight: i32, scale: i32) -> HFONT {
         0,
         CLEARTYPE_QUALITY as u32,
         0,
-        w!("Segoe UI"),
+        if weight == ICON_FONT {
+            w!("Segoe MDL2 Assets")
+        } else {
+            w!("Segoe UI")
+        },
     )
 }
 
@@ -1866,7 +2264,9 @@ pub unsafe fn paint(hwnd: HWND) {
     FRAME.with_borrow(|cell| {
         if let Some(f) = cell {
             let mem = CreateCompatibleDC(dc);
-            let (w, h) = (px(WIDTH, f.scale), px(HEIGHT, f.scale));
+            let mut size = std::mem::zeroed();
+            GetClientRect(hwnd, &mut size);
+            let (w, h) = (size.right.max(1), size.bottom.max(1));
             let bmp = CreateCompatibleBitmap(dc, w, h);
             let old = SelectObject(mem, bmp);
             let canvas = Canvas {
@@ -1899,7 +2299,39 @@ pub unsafe fn draw_button(draw: &DRAWITEMSTRUCT) {
     });
 }
 pub unsafe fn refresh(hwnd: HWND, e: &App, dpi: i32) {
-    let frame = Frame::compose(e, dpi);
+    let v = crate::viewport::Viewport::read(hwnd, dpi);
+    let dpi = v.scale;
+    let mut frame = Frame::compose(e, dpi);
+    for button in &mut frame.buttons {
+        button.area = v.control(button.area);
+    }
+    for item in &mut frame.items {
+        match item {
+            Item::Brand(r) => {
+                let [x, y, w, h] = v.area(*r);
+                let side = w.min(h);
+                *r = [x + (w - side) / 2, y + (h - side) / 2, side, side];
+            }
+            Item::Line(points, _) | Item::AreaFill(points, _) => {
+                for (x, y) in points {
+                    *x = v.x(*x);
+                    *y = v.y(*y);
+                }
+            }
+            Item::Label(r, ..) | Item::Box(r, ..) => {
+                *r = v.area(*r);
+            }
+        }
+    }
+    let l = e.prefs.lang;
+    frame.chrome(
+        v,
+        l.title(),
+        l.t("Hledat funkce a měření", "Search tools and metrics"),
+        if e.demo { "DEMO" } else { l.mode(e.last()) },
+        !e.storage_failed,
+        &sections(e),
+    );
     let dark = frame.p.dark as i32;
     DwmSetWindowAttribute(
         hwnd,
@@ -1907,6 +2339,10 @@ pub unsafe fn refresh(hwnd: HWND, e: &App, dpi: i32) {
         (&dark as *const i32).cast(),
         4,
     );
+    let caption = bgr(frame.p.rail());
+    for attr in [DWMWA_CAPTION_COLOR, DWMWA_BORDER_COLOR] {
+        DwmSetWindowAttribute(hwnd, attr as u32, (&caption as *const u32).cast(), 4);
+    }
     let title = e.prefs.lang.title();
     SetWindowTextW(hwnd, wide(title).as_ptr());
     FRAME.with(|cell| {
@@ -1914,17 +2350,22 @@ pub unsafe fn refresh(hwnd: HWND, e: &App, dpi: i32) {
     });
     FRAME.with_borrow(|cell| {
         let f = cell.as_ref().unwrap();
-        for id in (HOME..=FORWARD).chain(OPEN_FILE..=PREVIOUS_CHART) {
+        for id in (HOME..=FORWARD)
+            .chain(OPEN_FILE..=PREVIOUS_CHART)
+            .chain(70..=75)
+            .chain([FIND])
+        {
             let mut ctl = GetDlgItem(hwnd, id as i32);
             if let Some(b) = f.buttons.iter().find(|b| b.id == id) {
                 let [x, y, w, h] = b.area.map(|v| px(v, dpi));
                 let label = wide(&b.caption);
-                if ctl.is_null() {
+                let created = ctl.is_null();
+                if created {
                     ctl = CreateWindowExW(
                         0,
                         w!("BUTTON"),
                         label.as_ptr(),
-                        WS_CHILD | WS_TABSTOP | BS_OWNERDRAW as u32,
+                        WS_CHILD | WS_CLIPSIBLINGS | WS_TABSTOP | BS_OWNERDRAW as u32,
                         x,
                         y,
                         w,
@@ -1937,6 +2378,9 @@ pub unsafe fn refresh(hwnd: HWND, e: &App, dpi: i32) {
                 } else {
                     MoveWindow(ctl, x, y, w, h, 0);
                     SetWindowTextW(ctl, label.as_ptr());
+                }
+                if matches!(b.style, Style::Nav(..)) {
+                    hint(hwnd, ctl, &label, created);
                 }
                 windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow(
                     ctl,

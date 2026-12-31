@@ -10,6 +10,7 @@ mod storage;
 mod trace;
 mod trials;
 mod view;
+mod viewport;
 mod window;
 use data::*;
 use sensors::*;
@@ -35,6 +36,7 @@ struct App {
     history: History,
     empty: Sample,
     selection: Option<Series>,
+    home_chip: Option<bool>,
     file: Option<recording::Recording>,
     previous: Option<recording::Recording>,
     reviewing_previous: bool,
