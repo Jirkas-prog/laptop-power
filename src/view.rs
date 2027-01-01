@@ -2329,7 +2329,36 @@ pub unsafe fn caption(hwnd: HWND, e: &App) {
     };
     SetWindowTextW(hwnd, wide(&title).as_ptr());
 }
+fn native_buttons() -> impl Iterator<Item = u32> {
+    (HOME..=FORWARD)
+        .chain(OPEN_FILE..=PREVIOUS_CHART)
+        .chain(70..=75)
+        .chain([FIND])
+}
+
+// Hiding a parent preserves its child windows and their WS_VISIBLE bits.
+// Retire only controls owned by the fallback before the next WebView opens.
+pub unsafe fn discard_native(hwnd: HWND) {
+    if FRAME.take().is_none() {
+        return;
+    }
+    let tips = RemovePropW(hwnd, w!("RailTips")) as HWND;
+    if !tips.is_null() {
+        DestroyWindow(tips);
+    }
+    for id in native_buttons() {
+        let ctl = GetDlgItem(hwnd, id as i32);
+        if !ctl.is_null() {
+            DestroyWindow(ctl);
+        }
+    }
+}
+
 pub unsafe fn refresh(hwnd: HWND, e: &App, dpi: i32) {
+    // Closed, including a queued display or resize event, is not fallback.
+    if !crate::web::fallback_active() {
+        return;
+    }
     let v = crate::viewport::Viewport::read(hwnd, dpi);
     let dpi = v.scale;
     let mut frame = Frame::compose(e, dpi);
@@ -2369,11 +2398,7 @@ pub unsafe fn refresh(hwnd: HWND, e: &App, dpi: i32) {
     });
     FRAME.with_borrow(|cell| {
         let f = cell.as_ref().unwrap();
-        for id in (HOME..=FORWARD)
-            .chain(OPEN_FILE..=PREVIOUS_CHART)
-            .chain(70..=75)
-            .chain([FIND])
-        {
+        for id in native_buttons() {
             let mut ctl = GetDlgItem(hwnd, id as i32);
             if let Some(b) = f.buttons.iter().find(|b| b.id == id) {
                 let [x, y, w, h] = b.area.map(|v| px(v, dpi));

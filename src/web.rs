@@ -100,10 +100,13 @@ pub fn close() {
         }
     }
 }
+pub fn use_native() {
+    close();
+    VIEW.set(Surface::Fallback);
+}
 fn fallback(hwnd: HWND, ticket: u64) {
     if current(ticket) {
-        close();
-        VIEW.set(Surface::Fallback);
+        use_native();
         wake(hwnd);
     }
 }

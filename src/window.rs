@@ -78,7 +78,7 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
             flush_readings();
             return 1;
         }
-        WM_LBUTTONDOWN if !web::active() => {
+        WM_LBUTTONDOWN if web::fallback_active() => {
             let viewport =
                 crate::viewport::Viewport::read(hwnd, window_scale(hwnd, GetDpiForWindow(hwnd)));
             if let Some((x, y)) = viewport.point(lp) {
@@ -544,9 +544,14 @@ unsafe fn render(hwnd: HWND, e: &App) {
             web::send(dashboard::snapshot(e));
         }
         crate::view::caption(hwnd, e);
-    } else {
+    } else if web::fallback_active() {
         refresh(hwnd, e, window_scale(hwnd, GetDpiForWindow(hwnd)));
     }
+}
+
+unsafe fn release_dashboard(hwnd: HWND) {
+    web::close();
+    discard_native(hwnd);
 }
 
 unsafe fn events(hwnd: HWND, e: &mut App, native_demo: bool) {
@@ -583,8 +588,9 @@ unsafe fn events(hwnd: HWND, e: &mut App, native_demo: bool) {
             }
             continue;
         }
-        if (!web::active() && finder::shortcut(&m))
-            || (m.message == ACTION && m.hwnd == hwnd && m.wParam == FIND as usize)
+        if web::fallback_active()
+            && (finder::shortcut(&m)
+                || (m.message == ACTION && m.hwnd == hwnd && m.wParam == FIND as usize))
         {
             finder = finder::Finder::open(hwnd, e.prefs.lang == Lang::Cs, commands(e));
             continue;
@@ -724,9 +730,7 @@ unsafe fn events(hwnd: HWND, e: &mut App, native_demo: bool) {
                     continue;
                 }
                 ShowWindow(hwnd, SW_HIDE);
-                if web::active() {
-                    web::close();
-                }
+                release_dashboard(hwnd);
                 schedule(e, false);
                 continue;
             }
@@ -743,7 +747,9 @@ unsafe fn events(hwnd: HWND, e: &mut App, native_demo: bool) {
                 }
                 if id == OPEN || from_tray {
                     let hidden = IsWindowVisible(hwnd) == 0;
-                    if hidden && !native_demo && !web::fallback_active() {
+                    if hidden && native_demo {
+                        web::use_native();
+                    } else if hidden {
                         let dir = Prefs::path().with_file_name(if e.demo {
                             "WebViewDemo"
                         } else {
@@ -954,7 +960,9 @@ unsafe fn events(hwnd: HWND, e: &mut App, native_demo: bool) {
                 last_tip.clear();
                 if IsZoomed(hwnd) != 0 || !MonitorFromWindow(hwnd, MONITOR_DEFAULTTONULL).is_null()
                 {
-                    render(hwnd, e);
+                    if IsWindowVisible(hwnd) != 0 {
+                        render(hwnd, e);
+                    }
                     continue;
                 }
                 let scale = window_scale(hwnd, GetDpiForWindow(hwnd));
@@ -1036,7 +1044,7 @@ unsafe fn events(hwnd: HWND, e: &mut App, native_demo: bool) {
     if let Some(worker) = worker {
         worker.finish();
     }
-    web::close();
+    release_dashboard(hwnd);
     DestroyWindow(hwnd);
 }
 pub unsafe fn run(arg: &str) {
@@ -1122,5 +1130,51 @@ pub unsafe fn run(arg: &str) {
     if !preview {
         ReleaseMutex(single);
         CloseHandle(single);
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn hidden_surface_does_not_stack_native_controls() {
+    unsafe {
+        // A hidden top-level window still keeps WS_VISIBLE on its children.
+        let hwnd = CreateWindowExW(
+            WS_EX_TOOLWINDOW,
+            w!("STATIC"),
+            w!("Surface test"),
+            WS_POPUP,
+            0,
+            0,
+            1050,
+            760,
+            null_mut(),
+            null_mut(),
+            GetModuleHandleW(null()),
+            null(),
+        );
+        assert!(!hwnd.is_null());
+        check_fallback_cycle(hwnd);
+        DestroyWindow(hwnd);
+    }
+}
+
+#[cfg(test)]
+pub(crate) unsafe fn check_fallback_cycle(hwnd: HWND) {
+    let search = || GetDlgItem(hwnd, FIND as i32);
+
+    let e = App::new(true);
+    // Display notifications can reach the resident app before its first open.
+    render(hwnd, &e);
+    assert!(
+        search().is_null(),
+        "hidden display refresh created a native overlay"
+    );
+    for _ in 0..2 {
+        web::use_native();
+        render(hwnd, &e);
+        assert!(!search().is_null());
+        release_dashboard(hwnd);
+        render(hwnd, &e);
+        assert!(search().is_null());
     }
 }

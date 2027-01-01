@@ -128,6 +128,7 @@ fn hidden_dashboard() {
             None,
         )
         .unwrap();
+        crate::window::check_fallback_cycle(hwnd.0);
         open(hwnd.0, &dir, doc.clone(), receive);
         close();
         assert!(!active());
@@ -145,6 +146,11 @@ fn hidden_dashboard() {
             .unwrap();
             open(hwnd.0, &dir, doc.clone(), receive);
             pump(ready);
+            assert!(windows_sys::Win32::UI::WindowsAndMessaging::GetDlgItem(
+                hwnd.0,
+                crate::view::FIND as i32
+            )
+            .is_null());
             for (lang, theme) in [(Lang::Cs, Theme::Dark), (Lang::En, Theme::Light)] {
                 app.prefs.lang = lang;
                 app.prefs.theme = theme;

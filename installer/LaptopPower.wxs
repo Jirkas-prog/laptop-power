@@ -1,5 +1,5 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
-  <Package Name="Laptop Power" Manufacturer="Jirkas-prog" Version="2.7.0"
+  <Package Name="Laptop Power" Manufacturer="Jirkas-prog" Version="2.7.1"
            UpgradeCode="CB492732-E2C1-457A-9040-404B8B7DF5A0" Scope="perUser"
            Language="1033" Codepage="1250" InstallerVersion="500">
     <MajorUpgrade IgnoreLanguage="yes" DowngradeErrorMessage="A newer version of Laptop Power is already installed." />
