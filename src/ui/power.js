@@ -17,7 +17,6 @@ const labels = () => [
   [11,'chart',t('Historie měření','Measurement history')],
   [61,'compare',t('Porovnání testů','Compare tests')],
   [42,'all',t('Aplikace','Applications')],
-  [12,'disk',t('Disky a úsporné stavy','Drives and power states')],
   [13,'gear',t('Nastavení','Settings')],
   [15,'help',t('Nápověda','User guide')]
 ];
@@ -49,7 +48,7 @@ function mount() {
       <h2 class="toolname">${name}</h2><button class="search" data-a="search">${icon('search')}<span class="grow ellipsis">${searchText()}</span><kbd>Ctrl K</kbd></button>
       <span class="row state"></span>${I('menu',t('Všechny sekce','All sections'),'menu','ghost')}</div>
     <nav aria-label="${t('Hlavní navigace','Main navigation')}">${labels().map(([id,k,label],i)=>
-      (i===3?'<div class="kicker"></div>':i===5?'<div class="spacer"></div>':'')+
+      (i===3?'<div class="kicker"></div>':id===13?'<div class="spacer"></div>':'')+
       `<button data-a="${id}" class="navitem" title="${label}" aria-label="${label}">${icon(k)}<span class="navtitle">${label}</span></button>`).join('')}</nav>
     <main></main></div>`;
 }
@@ -186,9 +185,7 @@ function overview(d) {
       <div class="smallrow">${icon(k)}${label}</div><div class="metric">${value} <em>${value==='—'?'':u}</em></div>
       ${i===1?meter(clamp(s.percent||0,0,100),colors[i]):spark('stat'+i,series[i],colors[i],r)}<small>${note}</small></button>`).join('')}</div>`;
   const utilization=block(head('cpu',t('Vytížení','Utilization'),I(42,t('Zobrazit aplikace','View apps'),'chev','mini'))+
-    row(t('Procesor','Processor'),s.cpu)+row(t('Grafika','Graphics'),s.gpu,colors[3])+
-    s.disks.map(disk=>row(t('Aktivita ','Activity ')+esc(disk.letter),disk.active,colors[2])).join('')+
-    `<p class="note">${t('Aktivita disku nevypovídá o jeho příkonu.','Disk activity does not measure drive power.')}</p>`);
+    row(t('Procesor','Processor'),s.cpu)+row(t('Grafika','Graphics'),s.gpu,colors[3]));
   const chart=graph(d,stats[metric][1],metric===2?'h':stats[metric][3],colors[metric],series[metric]);
   const ref=d.base;
   const details=block(head('battery',t('Baterie a měření','Battery and readings'))+
@@ -271,24 +268,6 @@ function applications(d) {
     chips('sort',labels,d.sort)+block(head('all',unit(d.duration,'s',0),seg('live',[t('Živě','Live'),t('Průměr','Average')],+d.average))+
     (rows||empty(t('Čekám na měření…','Waiting for measurements…'))));
 }
-function drives(d) {
-  const drive=d.drives.find(x=>x.index===d.selected);
-  let page=title(t('Disky a úsporné stavy','Drives and power states'),t('Aktivita disku nevypovídá o jeho příkonu.','Disk activity does not measure drive power.'),download());
-  if(!drive) return page+block(empty(t('Zatím žádné disky','No drives detected yet')));
-  page+=chips('drive',d.drives.map(x=>esc(x.letter||'#'+x.index)),d.drives.indexOf(drive));
-  function states(name,list,prefix) {
-    return block(head('clock',name)+(list?.length?list.map(([n,s,p])=>
-      row(n===null?t('Neznámý','Unknown'):prefix+n,p,colors[0],unit(s,'s',1)+' · '+unit(p,'%',1))).join(''):empty(t('Zatím bez údajů','No readings yet'))));
-  }
-  const track=!state.demo && (d.trace||drive.port!==null);
-  const actions=(track?B(24,d.trace?t('Zastavit měření','Stop tracking'):t('Spustit měření','Start tracking'),d.trace?'pause':'play','primary'):'')+B(25,t('Vynulovat','Reset'),'refresh');
-  return page+stack(block(head('disk',esc(drive.name),tag(drive.state===null?'—':'D'+drive.state))+
-    row(t('Aktivita','Activity'),drive.active)+spec(t('Čtení','Read'),'',unit(drive.read,'MB/s'))+spec(t('Zápis','Write'),'',unit(drive.write,'MB/s')))+
-    `<div class="actions">${actions}</div>`+
-    (d.lost?info('help',t('Při měření došlo ke ztrátě událostí.','Some tracking events were lost.')):'')+
-    (!track?info('help',state.demo?t('V náhledu je sledování StorPort vypnuté.','StorPort tracking is disabled in this preview.'):t('Měření StorPort není pro tento disk dostupné.','StorPort tracking is unavailable for this drive.')):'')+
-    `<div class="tiles">${states(t('Stavy zařízení','Device states'),d.device,'D')}${states(d.adapter?t('Stavy adaptéru','Adapter states'):t('Funkční stavy','Functional states'),d.functional,'F')}</div>`);
-}
 function settings(d) {
   const launch=t('Spouštět s Windows','Start with Windows'), tray=t('Při zavření skrýt do lišty','Close to the system tray');
   return title(t('Nastavení','Settings'))+stack(
@@ -296,11 +275,11 @@ function settings(d) {
       spec(t('Motiv','Theme'),'',seg('theme',[t('Podle systému','System'),t('Světlý','Light'),t('Tmavý','Dark'),t('Modrý','Blue')],['System','Light','Dark','Blue'].indexOf(d.prefs.theme)))+
       spec(t('Jazyk','Language'),'',seg('language',['Čeština','English'],state.cs?0:1)))+
     block(head('pulse',t('Měření','Measurements'))+
-      spec(t('Interval měření','Sample interval'),t('Automaticky každých 5 s v okně a 10 s na pozadí.','Auto samples every 5 s in the window and every 10 s in the tray.'),seg('speed',['Auto','2 s','5 s','10 s'],d.prefs.interval))+
+      spec(t('Interval měření','Sample interval'),t('Automaticky po 5 s v okně a při testu, jinak po 15 s v liště.','Auto samples every 5 s with the window open or during tests, otherwise every 15 s in the tray.'),seg('speed',['Auto','2 s','5 s','10 s'],d.prefs.interval))+
       (state.demo?info('eye',t('Náhled neukládá nastavení, historii ani testy. Po zavření okna se ukončí.','Preview settings, history and tests stay in memory. Closing the window exits the preview.')):spec(launch,'',sw(29,d.startup,launch))+spec(tray,'',sw(30,d.prefs.hide,tray))))+
     block(head('gear',t('Nástroje','Tools'))+`<div class="actions">${B(39,t('Sledování prostředků','Resource Monitor'),'cpu')+(d.hardware?B(40,'HWiNFO','cpu'):'')+B(15,t('Návod','User guide'),'help')}</div>`));
 }
-const pages={10:overview,11:historyPage,61:tests,42:applications,12:drives,13:settings};
+const pages={10:overview,11:historyPage,61:tests,42:applications,13:settings};
 function render(next) {
   const langChange=!state||next.cs!==state.cs;
   const changed=langChange||state.page!==next.page;
@@ -398,7 +377,6 @@ document.addEventListener('click',e=>{
     pin=pin||best<0?null:plot.rows[best][1]; render(state); return;
   }
   if(action==='stat'){ metric=i; manualMetric=true; pin=null; render(state); return; }
-  if(action==='drive') return send(1000+state.data.drives[i].index);
   if(action==='range') return send(i===4?60:19+i);
   if(action==='theme') return send([34,32,33,31][i]);
   const base={language:27,speed:35,series:100,sort:43,live:46};

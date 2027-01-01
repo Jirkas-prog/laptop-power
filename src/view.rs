@@ -18,18 +18,12 @@ pub const WIDTH: i32 = 856;
 pub const HEIGHT: i32 = 640;
 pub const HOME: u32 = 10;
 pub const CHART: u32 = 11;
-pub const SSD: u32 = 12;
 pub const SETTINGS: u32 = 13;
 pub const EXPORT: u32 = 14;
 pub const HELP: u32 = 15;
 pub const COMPARE: u32 = 16;
-pub const NEXT: u32 = 17;
 pub const SELECT: u32 = 18;
 pub const RANGE: u32 = 19;
-pub const DRIVE: u32 = 23;
-pub const TRACE: u32 = 24;
-pub const RESET: u32 = 25;
-pub const F_NEXT: u32 = 26;
 pub const CS: u32 = 27;
 pub const EN: u32 = 28;
 pub const STARTUP: u32 = 29;
@@ -62,7 +56,6 @@ pub const TEST_B: u32 = 67;
 pub const TEST_SWAP: u32 = 68;
 pub const POINT_AT: u32 = 200000;
 pub const SERIES: u32 = 100;
-pub const DISK: u32 = 1000;
 type Color = u32;
 type Area = [i32; 4];
 #[derive(Clone, Copy)]
@@ -208,7 +201,6 @@ impl Frame {
             CHART => f.chart(e),
             TESTS => f.tests(e),
             SETTINGS => f.settings(e),
-            SSD => f.ssd(e),
             _ => f.home(e),
         }
         f.panel([22, 566, 812, 54]);
@@ -322,8 +314,6 @@ impl Frame {
                     t("Export testů", "Export tests")
                 } else if e.page == APPS {
                     t("Export měření", "Export readings")
-                } else if e.page == SSD {
-                    t("Export SSD do CSV", "Export SSD CSV")
                 } else {
                     t("Exportovat CSV", "Export CSV")
                 },
@@ -390,7 +380,7 @@ impl Frame {
         let metrics = [
             (
                 "\u{e945}",
-                draw.name(l, s),
+                draw.name(l),
                 l.unit(draw.read(s), 2, "W"),
                 if s.mode == Mode::Ac {
                     t("Odběr ze sítě neznámý", "AC draw unavailable").into()
@@ -486,7 +476,7 @@ impl Frame {
         let range = e.prefs.range.min(RANGES.len() - 1);
         self.label(
             [39, 243, 162, 32],
-            format!("{} · W", metric.name(l, s)),
+            format!("{} · W", metric.name(l)),
             15,
             650,
             p.ink,
@@ -535,36 +525,11 @@ impl Frame {
             .into_iter()
             .enumerate()
         {
-            let y = 282 + i as i32 * 33;
+            let y = 299 + i as i32 * 60;
             self.label([572, y, 48, 26], label, 14, 600, p.ink);
             self.bar([619, y + 10, 117, 6], value, c);
             self.right([739, y, 78, 26], l.unit(value, 1, "%"), 14, p.ink);
         }
-        if s.disks.len() > 2 {
-            self.button(NEXT, [742, 401, 76, 30], t("Další", "Next"), Style::Quiet);
-        }
-        if s.disks.is_empty() {
-            self.label(
-                [572, 350, 240, 30],
-                t("Čekám na data disků…", "Waiting for disk counters…"),
-                14,
-                400,
-                p.muted,
-            );
-        }
-        for (i, d) in s.disks.iter().skip(e.offset).take(2).enumerate() {
-            let y = 348 + i as i32 * 29;
-            self.label([572, y, 48, 26], &d.letter, 14, 600, p.ink);
-            self.bar([619, y + 10, 117, 6], d.active, amber);
-            self.right([739, y, 78, 26], l.unit(d.active, 1, "%"), 14, p.ink);
-        }
-        self.label(
-            [572, 405, 168, 22],
-            t("Aktivní čas disků", "Drive active time"),
-            13,
-            400,
-            p.muted,
-        );
         self.panel([22, 458, 812, 94]);
         let current = Reference::new(&e.history);
         let metric = if s.mode == Mode::Battery {
@@ -572,10 +537,10 @@ impl Frame {
         } else {
             Series::Chip
         };
-        let label = metric.name(l, s);
+        let label = metric.name(l);
         let sec = stats(&e.history, metric, 180., true).elapsed;
         let (heading, detail) = if let Some(r) = &e.reference {
-            let name = r.series.name(l, s);
+            let name = r.series.name(l);
             let info = if let Some(n) = current
                 .as_ref()
                 .filter(|n| n.series == r.series && n.at - r.at >= 180.)
@@ -586,20 +551,6 @@ impl Frame {
                         "APU  {} W",
                         l.num(n.chip.zip(r.chip).map(|(b, a)| b - a), 2)
                     ));
-                }
-                for (drive, a) in &r.disks {
-                    if let Some(b) = n
-                        .disks
-                        .iter()
-                        .find(|(d, _)| d == drive)
-                        .and_then(|(_, v)| *v)
-                    {
-                        deltas.push(format!(
-                            "{drive}  {} {}",
-                            l.num(a.map(|a| b - a), 1),
-                            t("p. b.", "pp")
-                        ));
-                    }
                 }
                 deltas.join("     ·     ")
             } else if r.series != metric {
@@ -735,7 +686,7 @@ impl Frame {
         self.button(
             SELECT,
             [44, 114, if file { 215 } else { 245 }, 38],
-            metric.name(l, s),
+            metric.name(l),
             Style::Select,
         );
         self.button(
@@ -1444,8 +1395,8 @@ impl Frame {
             (
                 t("Interval měření", "Sampling interval"),
                 t(
-                    "Auto měří po 5 s, na pozadí po 10 s.",
-                    "Auto uses 5 s here and 10 s in the tray.",
+                    "Auto měří po 5 s, v liště mimo test po 15 s.",
+                    "Auto uses 5 s here and 15 s in the tray outside tests.",
                 ),
             ),
             (
@@ -1562,184 +1513,6 @@ impl Frame {
             },
         );
     }
-    fn ssd(&mut self, e: &App) {
-        let l = e.prefs.lang;
-        let t = |a, b| l.t(a, b);
-        let p = self.p;
-        self.panel([22, 96, 812, 78]);
-        let d = e.drive();
-        self.button(
-            DRIVE,
-            [43, 115, 399, 40],
-            d.map(|d| format!("{}    {}", d.letter, d.name))
-                .unwrap_or_else(|| t("Čekám na disk", "Waiting for drive").into()),
-            Style::Select,
-        );
-        self.button(
-            RESET,
-            [459, 115, 128, 40],
-            t("Vynulovat", "Reset timers"),
-            Style::Normal,
-        );
-        self.button(
-            TRACE,
-            [599, 115, 212, 40],
-            if e.tracing() {
-                t("Zastavit měření F", "Stop F tracking")
-            } else {
-                t("Měřit F jako správce", "Start F as admin")
-            },
-            if !e.demo && (e.tracing() || d.is_some_and(|d| d.port.is_some())) {
-                Style::Primary
-            } else {
-                Style::Disabled
-            },
-        );
-        let now = e.time();
-        for (device, x) in [(true, 22), (false, 435)] {
-            self.panel([x, 188, 399, 293]);
-            let Some(r) = d.and_then(|d| e.times.disks.get(&d.index)) else {
-                continue;
-            };
-            let prefix = if device { "D" } else { "F" };
-            let c = if device { &r.d } else { r.f() };
-            let title = if device {
-                t("Zařízení", "Device")
-            } else if r.adapter() {
-                t("Řadič", "Controller")
-            } else {
-                t("Funkční stavy", "Functional states")
-            };
-            self.label([x + 21, 202, 240, 31], title, 19, 650, p.ink);
-            self.right(
-                [x + 241, 201, 133, 33],
-                if !device && !e.times.active {
-                    "—".into()
-                } else {
-                    c.state
-                        .map(|n| format!("{prefix}{n}"))
-                        .unwrap_or("—".into())
-                },
-                21,
-                p.link,
-            );
-            let rows = c.rows(
-                if device || e.times.active {
-                    now
-                } else {
-                    e.times.end
-                },
-                device,
-            );
-            let skip = if device {
-                0
-            } else {
-                (e.fpage % rows.len().div_ceil(5)) * 5
-            };
-            if !device && c.events == 0 {
-                self.label(
-                    [x + 21, 280, 356, 32],
-                    if e.times.active {
-                        t("Čekám na událost StorPort", "Waiting for a StorPort event")
-                    } else {
-                        t("Volitelné měření", "Optional tracking")
-                    },
-                    18,
-                    600,
-                    p.ink,
-                );
-                self.label(
-                    [x + 21, 321, 355, 30],
-                    t(
-                        "Sleduje přechody mezi stavy F.",
-                        "Tracks transitions between F states.",
-                    ),
-                    15,
-                    400,
-                    p.muted,
-                );
-                self.label(
-                    [x + 21, 350, 355, 30],
-                    t(
-                        "Některé řadiče je nehlásí.",
-                        "Some controllers report no events.",
-                    ),
-                    15,
-                    400,
-                    p.muted,
-                );
-            } else {
-                for (i, &(state, sec, pct)) in rows.iter().skip(skip).take(5).enumerate() {
-                    let y = 247 + i as i32 * 36;
-                    self.label(
-                        [x + 21, y, 90, 30],
-                        state
-                            .map(|n| format!("{prefix}{n}"))
-                            .unwrap_or_else(|| t("Neznámý", "Unknown").into()),
-                        15,
-                        600,
-                        p.ink,
-                    );
-                    self.bar(
-                        [x + 107, y + 11, 97, 8],
-                        Some(pct),
-                        if device {
-                            p.indicator
-                        } else {
-                            if p.dark {
-                                0x5ddde9
-                            } else {
-                                0x007e98
-                            }
-                        },
-                    );
-                    self.right([x + 204, y, 93, 30], l.unit(Some(sec), 1, "s"), 14, p.ink);
-                    self.right([x + 298, y, 78, 30], l.unit(Some(pct), 1, "%"), 14, p.ink);
-                }
-            }
-            self.label(
-                [x + 21, 435, 270, 31],
-                format!(
-                    "{}    {}",
-                    if device {
-                        t("Vzorky", "Samples")
-                    } else {
-                        t("Události", "Events")
-                    },
-                    c.events
-                ),
-                14,
-                500,
-                p.muted,
-            );
-            if !device && rows.len() > 5 {
-                self.button(
-                    F_NEXT,
-                    [x + 277, 434, 100, 31],
-                    t("Další", "Next"),
-                    Style::Normal,
-                );
-            }
-        }
-        self.label([37,492,776,26],t("D0 je aktivní stav zařízení. D3 je úsporný stav. Režimy F hlásí řadič nebo disk.","D0 is the active device state. D3 is low power. F states come from the controller or drive."),15,500,p.ink);
-        self.label(
-            [37, 518, 776, 29],
-            if e.times.lost {
-                t(
-                    "Výpadek událostí se započítal do neznámého času.",
-                    "Lost events count as unknown time.",
-                )
-            } else {
-                t(
-                    "Čas v režimu ani aktivita disku neurčují jeho spotřebu ve wattech.",
-                    "Neither state duration nor disk activity measures SSD power in watts.",
-                )
-            },
-            14,
-            400,
-            p.muted,
-        );
-    }
 }
 
 pub const TO_TESTS: u32 = 70;
@@ -1748,7 +1521,7 @@ pub const TO_APPS: u32 = 72;
 pub const POWER_CARD: u32 = 73;
 pub const CHIP_CARD: u32 = 74;
 
-fn sections(e: &App) -> [(u32, &'static str, &'static str, bool); 7] {
+fn sections(e: &App) -> [(u32, &'static str, &'static str, bool); 6] {
     let l = e.prefs.lang;
     [
         (HOME, l.t("Přehled", "Overview"), "\u{e80f}", e.page == HOME),
@@ -1769,12 +1542,6 @@ fn sections(e: &App) -> [(u32, &'static str, &'static str, bool); 7] {
             l.t("Aplikace", "Applications"),
             "\u{e71d}",
             e.page == APPS,
-        ),
-        (
-            SSD,
-            l.t("Disky SSD", "SSD activity"),
-            "\u{eda2}",
-            e.page == SSD,
         ),
         (
             SETTINGS,

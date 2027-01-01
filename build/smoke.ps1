@@ -216,7 +216,7 @@ try {
         $csv=Join-Path (Get-Item $Output).FullName ("test-"+[guid]::NewGuid().ToString()+".csv")
         Invoke-PowerExchange 14 $csv
         $data=Import-Csv $csv -Delimiter ';'
-        if ($data.Count -ne 181 -or !$data[0].Baterie_W -or $data[0].Charge_W) {throw 'Readings CSV failed'}
+        if ($data.Count -ne 181 -or !$data[0].Battery_W -or $data[0].Charge_W) {throw 'Readings CSV failed'}
     }
     Invoke-PowerButton 61
     Assert-PowerLabel 63 'Start test'
@@ -284,16 +284,6 @@ try {
     Invoke-PowerButton 21
     Invoke-PowerButton 22
     Invoke-PowerButton 19
-    Invoke-PowerButton 12
-    Assert-PowerLabel 24 'Start F as admin'
-    Save-PowerScreen 'ssd'
-    if ($TestExchange) {
-        $csv=Join-Path (Get-Item $Output).FullName ("ssd-"+[guid]::NewGuid().ToString()+".csv")
-        Invoke-PowerExchange 14 $csv
-        $data=Import-Csv $csv -Delimiter ';'
-        if ($data.Count -ne 10 -or $data[0].State -ne 'D0') {throw 'SSD CSV failed'}
-    }
-    Invoke-PowerButton 25
     Invoke-PowerButton 13
     Invoke-PowerButton 33
     Invoke-PowerButton 27
@@ -309,7 +299,7 @@ try {
     Save-PowerScreen 'apps-cs'
     Invoke-PowerButton 61
     Save-PowerScreen 'compare-cs'
-    'Languages, comparison, themes, process ranking, chart selection, intervals, SSD timers and ranges passed.'
+    'Languages, comparison, themes, process ranking, chart selection, intervals and ranges passed.'
 }
 finally {
     if ($hwnd -ne [IntPtr]::Zero) { $null=[PowerTest]::PostMessageW($hwnd,0x8002,4,0) }

@@ -17,18 +17,17 @@ pub fn html() -> String {
 pub fn command(raw: &str) -> Option<u32> {
     let id = raw.parse::<u32>().ok()?;
     match id {
-        HOME..=COMPARE
+        HOME
+        | CHART
+        | SETTINGS..=COMPARE
         | RANGE..=22
-        | TRACE
-        | RESET
         | CS..=38
         | RESMON..=AVERAGE
         | OPEN_FILE
         | BACK_LIVE
         | FULL
         | TESTS..=PREVIOUS_CHART
-        | SERIES..=150
-        | DISK..=1999 => Some(id),
+        | SERIES..=105 => Some(id),
         _ => None,
     }
 }
@@ -108,16 +107,16 @@ pub fn snapshot(e: &App) -> String {
             } else {
                 Series::Draw
             };
-            let series = Series::list(source);
+            let series = Series::list();
             let avg = stats(history, metric, if home { 180. } else { seconds }, home);
             let baseline = if home { Reference::new(history) } else { None };
             v["data"] = json!({"sample":source,"canCompare":baseline.is_some(),"range":range,"seconds":seconds,"gap":GAP,
-                "mode":l.mode(source),"metric":metric.name(l,source),"unit":metric.unit(),
-                "metrics":series.iter().map(|m|m.name(l,source)).collect::<Vec<_>>(),
+                "mode":l.mode(source),"metric":metric.name(l),"unit":metric.unit(),
+                "metrics":series.iter().map(|m|m.name(l)).collect::<Vec<_>>(),
                 "index":series.iter().position(|m|*m==metric),"points":points(history,seconds,metric,home),
                 "elapsed":avg.elapsed,"mean":avg.mean(),"energy":avg.wh(),"low":avg.low,"peak":avg.peak,
                 "runtime":if source.mode==Mode::Battery {runtime(history)} else {None}, "external":s.mode==Mode::Ac,"charging":s.mode==Mode::Charging,
-                "base":e.reference.as_ref().map(|r|json!({"name":r.series.name(l,s),"watts":r.mean,"current":baseline.as_ref().filter(|b|b.series==r.series).map(|b|b.mean)}))});
+                "base":e.reference.as_ref().map(|r|json!({"name":r.series.name(l),"watts":r.mean,"current":baseline.as_ref().filter(|b|b.series==r.series).map(|b|b.mean)}))});
         }
         TESTS => {
             let b = &e.bench;
@@ -144,17 +143,6 @@ pub fn snapshot(e: &App) -> String {
             v["data"] =
                 json!({"rows":rows,"sort":a.sort,"average":a.average,"duration":a.duration()});
         }
-        SSD => {
-            let tracker = e.drive().and_then(|d| e.times.disks.get(&d.index));
-            let end = if e.times.active {
-                e.time()
-            } else {
-                e.times.end
-            };
-            v["data"] = json!({"drives":s.disks,"selected":e.drive().map(|d|d.index),
-             "trace":e.tracing(),"lost":e.times.lost,"adapter":tracker.is_some_and(|x|x.adapter()),
-             "device":tracker.map(|x|x.d.rows(e.time(),true)),"functional":tracker.map(|x|x.f().rows(end,false))});
-        }
         SETTINGS => {
             v["data"] =
                 json!({"prefs":e.prefs,"startup":e.startup,"hardware":crate::hwinfo().is_file()})
@@ -174,11 +162,14 @@ mod tests {
             assert!(command(s).is_none());
         }
         assert_eq!(command("61"), Some(TESTS));
+        for removed in ["12", "24", "25", "106", "1000"] {
+            assert!(command(removed).is_none());
+        }
     }
     #[test]
     fn demo_pages_have_data_and_no_remote_dependencies() {
         let mut a = App::new(true);
-        for page in [HOME, CHART, SSD, APPS, TESTS, SETTINGS] {
+        for page in [HOME, CHART, APPS, TESTS, SETTINGS] {
             a.page = page;
             let v: Value = serde_json::from_str(&snapshot(&a)).unwrap();
             assert!(v["data"].is_object());

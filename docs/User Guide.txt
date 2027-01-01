@@ -6,7 +6,7 @@ Preview builds
 LaptopPower-Preview.exe opens a temporary session with live sensors.
 Closing the preview discards measurements, tests and preferences.
 Use Export CSV to keep a report. Preview mode skips startup, the system
-tray and StorPort tracing. The regular app provides those features.
+tray. The regular app provides those features.
 
 A quick way to answer one question
 How much battery power does this change save?
@@ -72,7 +72,6 @@ or Esc to return. You can resize or maximize the window.
           CPU cores and graphics, so avoid adding the values together.
   GPU     Utilization of the busiest reported engine. Separate GPU
           power is available only when the hardware exposes it.
-  Drives  Busy time, read rate and write rate. MB/s uses decimal MB.
 
 A dash means no valid reading. Some counters need a second sample.
 On battery, the runtime estimate appears after 30 seconds. It divides
@@ -128,38 +127,20 @@ Estimates do not affect measured averages, energy, runtime or tests.
 When present, Sleep_s and Sleep_Wh in the CSV refer to the sleep
 interval ending at that row.
 
-Choose Open CSV to review a session from version 1.2 or 2.x.
+Choose Open CSV to review a session from the current version.
 All fits the entire file. Other ranges end at the last saved sample.
 A filename and the Back to live button identify the recording. The
 live session continues in the background. Opening a file leaves your
 live range, baseline and readings intact. Back to live closes the file.
 
-Use the original UTF-8 session export. Test and SSD reports do not contain a
+Use the original UTF-8 session export. Test reports do not contain a
 timeline. The reader accepts up to six hours, 20,000 rows and 16 MB.
 New files include elapsed seconds to preserve the sampling intervals.
-For older files with duplicate times, the latest reading is used.
+Only the current CSV format is accepted.
 
-06   Inspect SSD states
+06   Save results and manage the tray
 -------------------------------------------------------------------
-Select a drive. D0 is active and D3 is low power. D states are sampled
-at the configured interval, so short transitions can be missed.
-Unknown includes time without reliable observations.
-
-Start tracking requests Windows approval for a separate local
-StorPort trace. Use it when investigating NVMe power transitions.
-The tracker prefers controller notifications when available, otherwise
-it uses drive notifications. A quiet driver may report no changes.
-Time before the first notification stays unknown. F numbers depend
-on the device. Neither an F state nor busy time tells you SSD watts.
-
-Stop tracking ends the trace and keeps totals for inspection.
-Starting again clears F totals. Reset timers clears state totals for
-all drives. Sample history and the comparison remain available.
-
-07   Save results and manage the tray
--------------------------------------------------------------------
-Export CSV saves the rolling session history in UTF-8. On SSD states
-it saves state durations instead. The tray menu always exports the
+Export CSV saves the rolling session history in UTF-8. The tray menu always exports the
 session. Files use semicolons and a decimal point. Blank values mean
 missing data. Use CSV for permanent archives.
 
@@ -174,9 +155,8 @@ in batches about every 30 seconds and on normal exit, suspend and
 shutdown notifications. A crash can lose the pending batch. If you
 see a storage warning, export CSV before closing the app.
 
-When upgrading from a memory-only version, export its graph first.
-A running test, the quick baseline, process names and live SSD
-timers are not restored.
+This version starts a fresh measurement history.
+A running test, the quick baseline and process names are not restored.
 
 Look for the mint leaf and lightning bolt near the clock or in the overflow
 menu. Hover for battery level, power and test progress. Left-click
@@ -193,25 +173,26 @@ Settings offers Czech and English, four themes and a sampling interval.
 System follows the Windows app theme by default. Dark uses navy panels.
 Blue uses a pale blue background. Light uses a neutral background.
 Previously saved choices are preserved.
-Auto samples every five seconds in the window and every ten seconds
-in the tray. Fixed intervals stay the same in both places.
+Auto samples every five seconds while the window is open or a test is running. It drops to every 15 seconds in the tray.
+Fixed intervals stay the same in both places.
+For drive activity and NVMe power states, use DiskRest separately.
 
 Resource Monitor and HWiNFO64 open separately. The HWiNFO64 button
 is available when a supported local installation is detected.
 
-08   Local files
+07   Local files
 -------------------------------------------------------------------
 Program     %LOCALAPPDATA%\Programs\LaptopPower
 Settings    %LOCALAPPDATA%\LaptopPower\settings.json
 Saved tests %LOCALAPPDATA%\LaptopPower\tests.json
 Recovery    %LOCALAPPDATA%\LaptopPower\state.redb
-Graph       %LOCALAPPDATA%\LaptopPower\readings.redb
+Graph       %LOCALAPPDATA%\LaptopPower\readings-v2.redb
 Exports     The location you choose in the save dialog
 
 A valid settings or test file takes priority. The recovery database
 provides a fallback for missing or damaged files. Exit before copying
 the directory for a backup. Keep it private. To clear the graph alone,
-exit and remove readings.redb. Startup and named tests are unaffected.
+exit and remove readings-v2.redb. Startup and named tests are unaffected.
 
 Use Windows Installed apps to remove Laptop Power. Exported files and
 saved tests and settings remain available. No network service is required.

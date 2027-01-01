@@ -7,9 +7,7 @@ mod recording;
 mod sensors;
 mod shell;
 mod sleep;
-mod ssd;
 mod storage;
-mod trace;
 mod trials;
 mod view;
 mod viewport;
@@ -46,13 +44,8 @@ struct App {
     restore_origin: Option<f64>,
     storage_failed: bool,
     pin: Option<f64>,
-    offset: usize,
     reference: Option<Reference>,
     bench: trials::Bench,
-    disk: Option<u32>,
-    fpage: usize,
-    times: ssd::Times,
-    pipe: Option<trace::Pipe>,
     demo: bool,
     live_preview: bool,
 }
@@ -95,7 +88,7 @@ impl App {
             return;
         };
         let last = history.back().unwrap();
-        let selection = Series::list(last)
+        let selection = Series::list()
             .into_iter()
             .find(|m| history.iter().any(|s| m.read(s).is_some()))
             .unwrap_or_default();
@@ -167,21 +160,12 @@ impl App {
             _ => Series::Chip,
         })
     }
-    fn drive(&self) -> Option<&Drive> {
-        let v = &self.last().disks;
-        v.iter()
-            .find(|d| Some(d.index) == self.disk)
-            .or_else(|| v.first())
-    }
     fn time(&self) -> f64 {
         if self.demo {
             self.last().at
         } else {
             now()
         }
-    }
-    fn tracing(&self) -> bool {
-        self.pipe.is_some()
     }
     fn push(&mut self, mut s: Sample) {
         // Wait for a real sensor reading before showing values as live.
@@ -206,9 +190,6 @@ impl App {
                 self.activity.push(b);
             }
         }
-        if self.offset >= s.disks.len() {
-            self.offset = 0;
-        }
         if self.file.is_none()
             && self
                 .pin
@@ -216,7 +197,6 @@ impl App {
         {
             self.pin = None;
         }
-        self.times.observe(&s);
         record(&mut self.history, s);
         self.bench.observe(&self.history);
     }
@@ -246,10 +226,6 @@ impl App {
         } else if let Some(time) = runtime(&self.history) {
             lines.push_str(&format!("\n{}  {time}", l.t("Výdrž", "Runtime")));
         }
-        lines.push('\n');
-        for d in s.disks.iter().take(2) {
-            lines.push_str(&format!("{} {}    ", d.letter, l.unit(d.active, 1, "%")));
-        }
         if self.storage_failed {
             lines.push_str(l.t("\nHistorie se neukládá", "\nHistory is not being saved"));
         }
@@ -263,7 +239,7 @@ impl App {
                 + 2. * (x * 0.23).sin()
                 + 4. * (x * 0.1).cos().max(0.)
                 + if i % 22 == 0 { 7. } else { 0. };
-            let mut sample = Sample {
+            let sample = Sample {
                 at: x * 5.,
                 stamp: format!("2026-01-02 12:{:02}:{:02}", i / 12, (i * 5) % 60),
                 mode: Mode::Battery,
@@ -279,21 +255,6 @@ impl App {
                 gpu: Some(9.4),
                 ..Default::default()
             };
-            for (index, letter, model, active, read, write) in [
-                (0, "C:", "NVMe SSD  •  1 TB", 18.4, 8.52, 1.31),
-                (1, "D:", "NVMe SSD  •  2 TB", 0.6, 0.12, 0.03),
-            ] {
-                sample.disks.push(Drive {
-                    index,
-                    letter: letter.into(),
-                    name: model.into(),
-                    active: Some(active),
-                    read: Some(read),
-                    write: Some(write),
-                    state: Some(if i % 10 < 6 { 0 } else { 3 }),
-                    port: Some(index + 1),
-                });
-            }
             self.push(sample);
         }
     }
@@ -307,12 +268,6 @@ fn main() {
     } else {
         "--preview"
     };
-    if arg == "--trace" {
-        if let Some(token) = args.get(2) {
-            trace::helper(token);
-        }
-        return;
-    }
     if arg == "--probe" {
         let mut sensor = Sensors::new();
         std::thread::sleep(std::time::Duration::from_secs(2));

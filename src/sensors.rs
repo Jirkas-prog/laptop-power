@@ -8,10 +8,7 @@ use windows::{
     core::{BSTR, HSTRING, VARIANT},
     Win32::System::{Com::*, Wmi::*},
 };
-use windows_sys::Win32::{
-    Devices::DeviceAndDriverInstallation::*,
-    System::{Performance::*, Power::*, SystemInformation::GetLocalTime},
-};
+use windows_sys::Win32::System::{Performance::*, Power::*, SystemInformation::GetLocalTime};
 pub type Metric = Option<f64>;
 type Values = BTreeMap<String, f64>;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -21,17 +18,6 @@ pub enum Mode {
     Ac,
     #[default]
     Unknown,
-}
-#[derive(Clone, Default, Debug, serde::Serialize, serde::Deserialize)]
-pub struct Drive {
-    pub index: u32,
-    pub letter: String,
-    pub name: String,
-    pub active: Metric,
-    pub read: Metric,
-    pub write: Metric,
-    pub port: Option<u32>,
-    pub state: Option<u8>,
 }
 #[derive(Clone, Default, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Sample {
@@ -55,7 +41,6 @@ pub struct Sample {
     pub gpu_w: Metric,
     pub cycles: Option<u32>,
     pub design: Metric,
-    pub disks: Vec<Drive>,
     #[serde(skip)]
     pub apps: Option<crate::activity::Batch>,
 }
@@ -123,37 +108,6 @@ fn battery(s: &mut Sample, b: SYSTEM_BATTERY_STATE) {
     }
 }
 
-struct Device {
-    model: String,
-    pnp: Vec<u16>,
-    port: Option<u32>,
-}
-impl Device {
-    fn state(&self) -> Option<u8> {
-        self.port?;
-        let (mut node, mut typ, mut size) = (0, 0, 64);
-        let mut data = [0u32; 16];
-        unsafe {
-            if CM_Locate_DevNodeW(&mut node, self.pnp.as_ptr(), 0) != 0
-                || CM_Get_DevNode_Registry_PropertyW(
-                    node,
-                    31,
-                    &mut typ,
-                    data.as_mut_ptr().cast(),
-                    &mut size,
-                    0,
-                ) != 0
-                || typ != 3
-                || size < 8
-                || data[0] > size
-                || !(1..=4).contains(&data[1])
-            {
-                return None;
-            }
-        }
-        Some((data[1] - 1) as u8)
-    }
-}
 fn query(
     ns: &str,
     sql: &str,
@@ -204,12 +158,6 @@ fn value(obj: &IWbemClassObject, key: &str) -> VARIANT {
 fn number(obj: &IWbemClassObject, key: &str) -> Option<u32> {
     u32::try_from(&value(obj, key)).ok()
 }
-fn string(obj: &IWbemClassObject, key: &str) -> String {
-    BSTR::try_from(&value(obj, key))
-        .map(|s| s.to_string().trim().to_owned())
-        .unwrap_or_default()
-}
-
 struct Counter(isize);
 impl Counter {
     fn new(q: isize, path: &str) -> Self {
@@ -334,10 +282,6 @@ pub struct Sensors {
     meter: Counter,
     cpu: Counter,
     gpu: Counter,
-    idle: Counter,
-    read: Counter,
-    write: Counter,
-    devices: BTreeMap<u32, Device>,
     cycles: Option<u32>,
     design: Metric,
     com: bool,
@@ -357,16 +301,12 @@ impl Sensors {
             processes: None,
             q,
             com,
-            devices: BTreeMap::new(),
             cycles: None,
             design: None,
             energy: add(r"\Energy Meter(*)\Power"),
             meter: add(r"\Power Meter(*)\Power"),
             cpu: add(r"\Processor(_Total)\% Processor Time"),
             gpu: add(r"\GPU Engine(*)\Utilization Percentage"),
-            idle: add(r"\PhysicalDisk(*)\% Idle Time"),
-            read: add(r"\PhysicalDisk(*)\Disk Read Bytes/sec"),
-            write: add(r"\PhysicalDisk(*)\Disk Write Bytes/sec"),
         };
         if q != 0 {
             unsafe {
@@ -374,28 +314,6 @@ impl Sensors {
             }
         }
         if com {
-            let _ = query(
-                r"ROOT\CIMV2",
-                "SELECT Index,Model,PNPDeviceID,SCSIPort FROM Win32_DiskDrive",
-                |o| {
-                    if let Some(i) = number(o, "Index") {
-                        let pnp = string(o, "PNPDeviceID");
-                        let port = if pnp.to_uppercase().starts_with(r"SCSI\DISK&VEN_NVME") {
-                            number(o, "SCSIPort")
-                        } else {
-                            None
-                        };
-                        s.devices.insert(
-                            i,
-                            Device {
-                                model: string(o, "Model"),
-                                pnp: wide(&pnp),
-                                port,
-                            },
-                        );
-                    }
-                },
-            );
             let _ = query(
                 r"ROOT\WMI",
                 "SELECT CycleCount FROM BatteryCycleCount",
@@ -480,53 +398,6 @@ impl Sensors {
             }
         }
         s.gpu = engines.into_values().reduce(f64::max).map(percentage);
-        let read = self.read.values(&mut self.scratch);
-        let write = self.write.values(&mut self.scratch);
-        let idle = self.idle.values(&mut self.scratch);
-        let mut found = BTreeMap::new();
-        for key in read.keys().chain(write.keys()).chain(idle.keys()) {
-            let mut parts = key.split_whitespace();
-            if let Some(i) = parts.next().and_then(|s| s.parse::<u32>().ok()) {
-                found.insert(i, key);
-            }
-        }
-        for (&index, dev) in &self.devices {
-            if !found.contains_key(&index) {
-                s.disks.push(Drive {
-                    index,
-                    name: dev.model.clone(),
-                    port: dev.port,
-                    state: dev.state(),
-                    letter: format!("#{index}"),
-                    ..Default::default()
-                });
-            }
-        }
-        for (index, key) in found {
-            let dev = self.devices.get(&index);
-            let mut letter = key
-                .split_whitespace()
-                .skip(1)
-                .collect::<Vec<_>>()
-                .join(" ")
-                .to_uppercase();
-            if letter.is_empty() {
-                letter = format!("#{index}");
-            }
-            s.disks.push(Drive {
-                index,
-                letter,
-                name: dev
-                    .map(|d| d.model.clone())
-                    .unwrap_or_else(|| format!("Disk {index}")),
-                read: read.get(key).map(|n| n / 1e6),
-                write: write.get(key).map(|n| n / 1e6),
-                active: idle.get(key).map(|n| percentage(100. - n)),
-                port: dev.and_then(|d| d.port),
-                state: dev.and_then(Device::state),
-            });
-        }
-        s.disks.sort_by(|a, b| a.letter.cmp(&b.letter));
         // Avoid retaining a peak allocation after a short-lived surge in process count.
         if self.scratch.capacity() > 65536 {
             self.scratch = Vec::new();

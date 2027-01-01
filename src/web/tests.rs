@@ -174,7 +174,7 @@ fn hidden_dashboard() {
             for (lang, theme) in [(Lang::Cs, Theme::Dark), (Lang::En, Theme::Light)] {
                 app.prefs.lang = lang;
                 app.prefs.theme = theme;
-                for page in [HOME, HOME, TESTS, CHART, APPS, SSD, SETTINGS] {
+                for page in [HOME, HOME, TESTS, CHART, APPS, SETTINGS] {
                     app.page = page;
                     REPLIES.with_borrow_mut(|v| v.clear());
                     // Exercise the regular controls without dispatching their system actions.

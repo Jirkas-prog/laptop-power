@@ -1,7 +1,7 @@
 mod finder;
 use crate::trials::Issue;
 use crate::{dashboard, web};
-use crate::{data::*, sensors::*, shell::*, trace::Pipe, view::*, App};
+use crate::{data::*, sensors::*, shell::*, view::*, App};
 use std::{
     cell::RefCell,
     collections::VecDeque,
@@ -34,7 +34,6 @@ const CLASS: *const u16 = w!("LaptopPowerWindow");
 const REFLOW: u32 = 180;
 const STYLE: u32 = WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN;
 
-const POLL: u32 = 51;
 const DATA: u32 = 52;
 const DISPLAY_CHANGED: u32 = 53;
 const RELOAD: u32 = 54;
@@ -308,20 +307,8 @@ unsafe fn menu(hwnd: HWND, e: &App, id: u32) -> u32 {
     let t = |a, b| l.t(a, b);
     let menu = Menu::new();
     if id == SELECT {
-        for (i, m) in Series::list(e.chart_last()).iter().enumerate() {
-            menu.item(
-                SERIES + i as u32,
-                &m.name(l, e.chart_last()),
-                *m == e.metric(),
-            );
-        }
-    } else if id == DRIVE {
-        for d in &e.last().disks {
-            menu.item(
-                DISK + d.index,
-                &format!("{}   {}", d.letter, d.name),
-                e.drive().is_some_and(|v| v.index == d.index),
-            );
+        for (i, m) in Series::list().iter().enumerate() {
+            menu.item(SERIES + i as u32, &m.name(l), *m == e.metric());
         }
     } else {
         menu.item(OPEN, t("Otevřít přehled", "Show overview"), false);
@@ -483,8 +470,8 @@ fn file_error(hwnd: HWND, l: Lang, problem: crate::recording::Problem) {
         )
         .into(),
         Problem::Schema => t(
-            "Vyberte CSV s měřením. Souhrny testů a stavů SSD nemají časovou osu.",
-            "Choose a session CSV. Test and SSD summaries have no sample timeline.",
+            "Vyberte CSV s měřením. Souhrny testů nemají časovou osu.",
+            "Choose a session CSV. Test summaries have no sample timeline.",
         )
         .into(),
         Problem::Row(n) => format!(
@@ -513,8 +500,6 @@ fn export(path: PathBuf, e: &App, page: u32) -> std::io::Result<()> {
         let mut buf = BufWriter::new(file);
         if page == TESTS {
             e.bench.book.csv(&mut buf)?;
-        } else if page == SSD {
-            e.times.csv(e.last(), e.time(), &mut buf)?;
         } else {
             let source = if page == CHART && e.reviewing_previous {
                 e.chart_history()
@@ -571,7 +556,7 @@ unsafe fn events(hwnd: HWND, e: &mut App, native_demo: bool) {
         if let Some(worker) = &worker {
             let visible = IsWindowVisible(hwnd) != 0;
             let _ = worker.request.send((
-                e.prefs.seconds(visible),
+                e.prefs.seconds(visible || e.bench.run.is_some()),
                 visible && e.page == APPS,
                 immediate,
             ));
@@ -657,7 +642,7 @@ unsafe fn events(hwnd: HWND, e: &mut App, native_demo: bool) {
         if matches!(id, QUICK | SETTINGS) && !e.demo {
             e.startup = startup();
         }
-        if matches!(id, SELECT | DRIVE | QUICK) {
+        if matches!(id, SELECT | QUICK) {
             id = menu(hwnd, e, id);
         }
         if id == web::TIMEOUT as u32 {
@@ -696,33 +681,6 @@ unsafe fn events(hwnd: HWND, e: &mut App, native_demo: bool) {
                 }
                 continue;
             }
-            POLL => {
-                let Some(pipe) = &mut e.pipe else {
-                    continue;
-                };
-                let now = now();
-                let last = e.history.back().unwrap_or(&e.empty);
-                let result = pipe.poll(|line| e.times.event(line, last, now));
-                if let Err(rc) = result {
-                    e.pipe = None;
-                    KillTimer(hwnd, POLL as usize);
-                    e.times.stop(now);
-                    error(
-                        hwnd,
-                        l,
-                        &format!(
-                            "{} ({rc})",
-                            t(
-                                "Měření StorPort se přerušilo.",
-                                "StorPort tracking interrupted."
-                            )
-                        ),
-                    );
-                }
-                if e.page != SSD {
-                    continue;
-                }
-            }
             QUIT | CLOSE if e.bench.run.is_some() && (id == QUIT || !e.prefs.hide) && !e.demo => {
                 if question(
                     hwnd,
@@ -749,7 +707,7 @@ unsafe fn events(hwnd: HWND, e: &mut App, native_demo: bool) {
                 schedule(e, false);
                 continue;
             }
-            OPEN | HOME..=SETTINGS | APPS | TESTS => {
+            OPEN | HOME | CHART | SETTINGS | APPS | TESTS => {
                 let was_apps = e.page == APPS;
                 if id != OPEN || from_tray {
                     e.page = if id == OPEN { HOME } else { id };
@@ -810,12 +768,6 @@ unsafe fn events(hwnd: HWND, e: &mut App, native_demo: bool) {
                     e.reference = Reference::new(&e.history);
                 }
             }
-            NEXT => {
-                e.offset += 2;
-                if e.offset >= e.last().disks.len() {
-                    e.offset = 0;
-                }
-            }
             PREVIOUS_CHART if e.page == CHART && e.previous.is_some() => {
                 e.file = e.previous.take();
                 e.reviewing_previous = true;
@@ -856,7 +808,7 @@ unsafe fn events(hwnd: HWND, e: &mut App, native_demo: bool) {
                 }
             }
             SERIES..=999 => {
-                if let Some(&m) = Series::list(e.chart_last()).get((id - SERIES) as usize) {
+                if let Some(&m) = Series::list().get((id - SERIES) as usize) {
                     e.chart_metric(m);
                 }
             }
@@ -874,36 +826,6 @@ unsafe fn events(hwnd: HWND, e: &mut App, native_demo: bool) {
                 }
             }
             POINT_AT.. => continue,
-            DISK.. => {
-                e.disk = Some(id - DISK);
-                e.fpage = 0;
-            }
-            RESET => {
-                e.times.reset(e.time());
-                e.fpage = 0;
-            }
-            F_NEXT => e.fpage += 1,
-            TRACE if !e.demo => {
-                if e.pipe.take().is_some() {
-                    KillTimer(hwnd, POLL as usize);
-                    e.times.stop(now());
-                } else if e.drive().is_some_and(|d| d.port.is_some()) {
-                    match Pipe::start(hwnd) {
-                        Ok(pipe) => {
-                            e.pipe = Some(pipe);
-                            SetTimer(hwnd, POLL as usize, 1000, None);
-                        }
-                        Err(rc) => error(
-                            hwnd,
-                            l,
-                            &format!(
-                                "{} ({rc})",
-                                t("Měření se nespustilo.", "Tracking did not start.")
-                            ),
-                        ),
-                    }
-                }
-            }
             CS | EN => {
                 e.prefs.lang = if id == CS { Lang::Cs } else { Lang::En };
                 save = true;
@@ -936,7 +858,6 @@ unsafe fn events(hwnd: HWND, e: &mut App, native_demo: bool) {
             EXPORT => {
                 let page = if from_tray { HOME } else { e.page };
                 let prefix = match page {
-                    SSD => "SSD",
                     TESTS => "LaptopPower-Tests",
                     _ => "LaptopPower",
                 };
@@ -1020,6 +941,9 @@ unsafe fn events(hwnd: HWND, e: &mut App, native_demo: bool) {
                 }
             }
         }
+        if running_test && e.bench.run.is_none() && IsWindowVisible(hwnd) == 0 {
+            schedule(e, false);
+        }
         // A previous message may already have drained this sample.
         if id == DATA && !sampled {
             continue;
@@ -1055,7 +979,6 @@ unsafe fn events(hwnd: HWND, e: &mut App, native_demo: bool) {
         KillTimer(hwnd, TRAY_RETRY);
         tray(hwnd, NIM_DELETE, "");
     }
-    e.pipe = None;
     if let Some(worker) = worker {
         worker.finish();
     }

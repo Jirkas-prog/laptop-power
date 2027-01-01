@@ -95,7 +95,7 @@ impl Prefs {
         crate::storage::save(&Self::path(), self)
     }
     pub fn seconds(&self, visible: bool) -> u32 {
-        [if visible { 5 } else { 10 }, 2, 5, 10][self.interval]
+        [if visible { 5 } else { 15 }, 2, 5, 10][self.interval]
     }
 }
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
@@ -107,7 +107,6 @@ pub enum Series {
     CpuCores,
     Cpu,
     Gpu,
-    Disk(u32),
 }
 impl Series {
     pub fn read(self, s: &Sample) -> Metric {
@@ -118,16 +117,15 @@ impl Series {
             Self::CpuCores => s.cores,
             Self::Cpu => s.cpu,
             Self::Gpu => s.gpu,
-            Self::Disk(i) => s.disks.iter().find(|d| d.index == i)?.active,
         }
     }
     pub fn unit(self) -> &'static str {
         match self {
-            Self::Cpu | Self::Gpu | Self::Disk(_) => "%",
+            Self::Cpu | Self::Gpu => "%",
             _ => "W",
         }
     }
-    pub fn name(self, l: Lang, s: &Sample) -> String {
+    pub fn name(self, l: Lang) -> String {
         match self {
             Self::Draw => l.t("Odběr z baterie", "Battery draw"),
             Self::Charge => l.t("Nabíjení", "Charging power"),
@@ -135,21 +133,10 @@ impl Series {
             Self::CpuCores => l.t("Příkon jader CPU", "CPU core power"),
             Self::Cpu => l.t("Vytížení CPU", "CPU usage"),
             Self::Gpu => l.t("Vytížení GPU", "GPU usage"),
-            Self::Disk(i) => {
-                return format!(
-                    "{}  {}",
-                    l.t("Aktivita", "Activity"),
-                    s.disks
-                        .iter()
-                        .find(|d| d.index == i)
-                        .map(|d| d.letter.clone())
-                        .unwrap_or_else(|| format!("#{i}"))
-                )
-            }
         }
         .into()
     }
-    pub fn list(s: &Sample) -> Vec<Self> {
+    pub fn list() -> [Self; 6] {
         [
             Self::Draw,
             Self::Charge,
@@ -158,9 +145,6 @@ impl Series {
             Self::Cpu,
             Self::Gpu,
         ]
-        .into_iter()
-        .chain(s.disks.iter().map(|d| Self::Disk(d.index)))
-        .collect()
     }
 }
 pub const RANGES: [f64; 4] = [180., 900., 3600., 21600.];
@@ -242,7 +226,6 @@ pub struct Reference {
     pub series: Series,
     pub mean: f64,
     pub chip: Metric,
-    pub disks: Vec<(String, Metric)>,
 }
 impl Reference {
     pub fn new(h: &History) -> Option<Self> {
@@ -269,64 +252,17 @@ impl Reference {
             series,
             mean: stat.mean()?,
             chip: full_average(Series::Chip),
-            disks: last
-                .disks
-                .iter()
-                .map(|d| (d.letter.clone(), full_average(Series::Disk(d.index))))
-                .collect(),
         })
     }
 }
+pub const SESSION_HEADER: &str = "LocalTime;Battery_W;APU_W;Cores_W;CPU_pct;GPU_pct;Remaining_Wh;Mode;Charge_W;Full_Wh;Level_pct;GPU_W;Cycles;Design_Wh;Elapsed_s;Restart;Sleep_s;Sleep_Wh";
 pub fn csv(h: &History, mut out: impl Write) -> io::Result<()> {
-    let breaks = h.iter().any(|s| s.restart);
-    let sleep = h.iter().any(|s| s.sleep.is_some());
-    let mut ids = std::collections::BTreeMap::new();
-    for s in h {
-        for d in &s.disks {
-            ids.insert(d.index, d.letter.clone());
-        }
-    }
-    let mut columns = ids.into_iter().collect::<Vec<_>>();
-    columns.sort_by_key(|(_, name)| name.clone());
-    write!(
-        out,
-        "\u{feff}Cas;Baterie_W;APU_W;Jadra_W;CPU_pct;GPU_pct;Zbyva_Wh"
-    )?;
-    for (id, name) in &columns {
-        let prefix = name
-            .chars()
-            .filter(|c| c.is_ascii_alphabetic())
-            .collect::<String>();
-        let prefix = if prefix.is_empty() {
-            format!("Disk{id}")
-        } else {
-            prefix
-        };
-        write!(
-            out,
-            ";{prefix}_aktivita_pct;{prefix}_cteni_MBs;{prefix}_zapis_MBs"
-        )?;
-    }
-    writeln!(
-        out,
-        ";Mode;Charge_W;Full_Wh;Level_pct;GPU_W;Cycles;Design_Wh;Elapsed_s{}{}\r",
-        if breaks { ";Restart" } else { "" },
-        if sleep { ";Sleep_s;Sleep_Wh" } else { "" }
-    )?;
+    writeln!(out, "\u{feff}{SESSION_HEADER}\r")?;
     let val = |v: Metric| v.map(|n| format!("{n:.4}")).unwrap_or_default();
     for s in h {
         write!(out, "{}", s.stamp.replace(' ', "T"))?;
         for v in [s.discharge, s.apu, s.cores, s.cpu, s.gpu, s.remaining] {
             write!(out, ";{}", val(v))?;
-        }
-        for (i, _) in &columns {
-            if let Some(d) = s.disks.iter().find(|d| d.index == *i) {
-                for v in [d.active, d.read, d.write] {
-                    write!(out, ";{}", val(v))?;
-                }
-            } else {
-                write!(out, ";;;")?;
-            }
         }
         write!(
             out,
@@ -339,20 +275,12 @@ pub fn csv(h: &History, mut out: impl Write) -> io::Result<()> {
             s.cycles.map(|n| n.to_string()).unwrap_or_default(),
             val(s.design),
             s.at - h[0].at,
-            if !breaks {
-                ""
-            } else if s.restart {
-                ";1"
-            } else {
-                ";0"
-            }
+            if s.restart { ";1" } else { ";0" }
         )?;
-        if sleep {
-            if let Some(span) = s.sleep {
-                write!(out, ";{:.6};{:.4}", span.seconds, span.wh)?;
-            } else {
-                write!(out, ";;")?;
-            }
+        if let Some(span) = s.sleep {
+            write!(out, ";{:.6};{:.4}", span.seconds, span.wh)?;
+        } else {
+            write!(out, ";;")?;
         }
         writeln!(out, "\r")?;
     }
@@ -361,6 +289,17 @@ pub fn csv(h: &History, mut out: impl Write) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn auto_slows_in_tray_without_breaking_history_or_fixed_choices() {
+        let mut p = Prefs::default();
+        assert_eq!((p.seconds(true), p.seconds(false)), (5, 15));
+        assert!(f64::from(p.seconds(false)) < GAP);
+        for (index, fixed) in [(1, 2), (2, 5), (3, 10)] {
+            p.interval = index;
+            assert_eq!(p.seconds(false), fixed);
+            assert_eq!(p.seconds(true), fixed);
+        }
+    }
     fn at(t: f64, v: f64) -> Sample {
         Sample {
             at: t,
@@ -429,16 +368,11 @@ mod tests {
     }
     #[test]
     fn csv_has_stable_columns_and_blanks() {
-        let mut s = at(10., 10.);
-        s.disks.push(Drive {
-            index: 1,
-            letter: "C:".into(),
-            ..Default::default()
-        });
+        let s = at(10., 10.);
         let mut out = Vec::new();
         csv(&History::from([s, Sample::default()]), &mut out).unwrap();
         let t = String::from_utf8(out).unwrap();
-        assert!(t.contains("C_aktivita_pct"));
+        assert!(!t.contains("_aktivita_pct"));
         assert!(t.contains(";Unknown;;;;;;"));
         assert!(t.lines().all(|l| l.split(';').count() == 18));
     }

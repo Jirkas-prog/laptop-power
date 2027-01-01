@@ -8,7 +8,7 @@ use redb::{Database, ReadableDatabase, ReadableTable, TableDefinition};
 use serde::{Deserialize, Serialize};
 use std::{collections::VecDeque, fs, path::Path, time::SystemTime};
 
-const READINGS: TableDefinition<u64, &[u8]> = TableDefinition::new("measurements_v1");
+const READINGS: TableDefinition<u64, &[u8]> = TableDefinition::new("measurements_v2");
 const PERIOD: f64 = 30.;
 const RETENTION: f64 = 21600. + GAP;
 const MAX_PENDING: usize = 180;
@@ -43,7 +43,7 @@ impl Journal {
         fs::create_dir_all(dir)?;
         let db = Database::builder()
             .set_cache_size(1024 * 1024)
-            .create(dir.join("readings.redb"))?;
+            .create(dir.join("readings-v2.redb"))?;
         let read = db.begin_read()?;
         let mut history = History::new();
         let mut ends = VecDeque::new();
@@ -153,7 +153,7 @@ mod tests {
     use crate::{
         data::{csv, stats, Series},
         recording::Recording,
-        sensors::{Drive, Mode},
+        sensors::Mode,
         trials::{Issue, Trial},
     };
     use std::{path::PathBuf, process::Command};
@@ -174,12 +174,6 @@ mod tests {
             mode: Mode::Battery,
             discharge: Some(9.),
             remaining: Some(44.),
-            disks: vec![Drive {
-                index: 1,
-                letter: "D:".into(),
-                active: Some(25.),
-                ..Default::default()
-            }],
             ..Default::default()
         }
     }
@@ -225,7 +219,6 @@ mod tests {
         let (mut writer, mut h) = Journal::open(&dir, 5., 1022.).unwrap();
         assert_eq!(h.len(), 5);
         assert_eq!(h.back().unwrap().at, 3.);
-        assert_eq!(h[0].disks[0].active, Some(25.));
         for i in 0..=4 {
             let at = i as f64 * 5.;
             let mut s = sample(5. + at);
@@ -305,7 +298,7 @@ mod tests {
         assert!(!writer.failed);
         assert!(writer.ends.len() <= 722);
         drop(writer);
-        let size = fs::metadata(dir.join("readings.redb")).unwrap().len();
+        let size = fs::metadata(dir.join("readings-v2.redb")).unwrap().len();
         let start = std::time::Instant::now();
         let (writer, h) = Journal::open(&dir, 10., 21910.).unwrap();
         println!(
@@ -349,7 +342,7 @@ mod tests {
         assert!(h.iter().all(|s| s.apps.is_none()));
         assert_eq!(h.back().unwrap().at, -30.);
         drop(writer);
-        let bytes = fs::read(dir.join("readings.redb")).unwrap();
+        let bytes = fs::read(dir.join("readings-v2.redb")).unwrap();
         assert!(!bytes.windows(11).any(|s| s == b"private_exe"));
         fs::remove_dir_all(dir).unwrap();
     }
