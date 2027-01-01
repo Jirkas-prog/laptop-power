@@ -37,6 +37,9 @@ pub struct Drive {
 pub struct Sample {
     #[serde(default)]
     pub restart: bool,
+    // The interval ending here, separate from the instantaneous sensor readings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sleep: Option<crate::sleep::Estimate>,
     pub at: f64,
     pub stamp: String,
     pub mode: Mode,

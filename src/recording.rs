@@ -100,14 +100,17 @@ struct Schema {
     extended: bool,
     elapsed: bool,
     breaks: bool,
+    sleep: bool,
 }
 impl Schema {
     fn read(header: &str) -> Option<Self> {
         let rest = header.trim_start_matches('\u{feff}').strip_prefix(BASE)?;
+        let sleep = rest.ends_with(";Sleep_s;Sleep_Wh");
+        let rest = rest.strip_suffix(";Sleep_s;Sleep_Wh").unwrap_or(rest);
         let breaks = rest.ends_with(";Restart");
         let rest = rest.strip_suffix(";Restart").unwrap_or(rest);
         let elapsed = rest.ends_with(";Elapsed_s");
-        if breaks && !elapsed {
+        if (breaks || sleep) && !elapsed {
             return None;
         }
         let rest = rest.strip_suffix(";Elapsed_s").unwrap_or(rest);
@@ -139,6 +142,7 @@ impl Schema {
             extended,
             elapsed,
             breaks,
+            sleep,
         })
     }
     fn row(&self, line: &str) -> Option<Sample> {
@@ -197,6 +201,16 @@ impl Schema {
                         _ => return None,
                     };
                 }
+                if self.sleep {
+                    sample.sleep = match (cells.next()?, cells.next()?) {
+                        ("", "") => None,
+                        (secs, wh) => Some(crate::sleep::Estimate::checked(
+                            &sample,
+                            num(secs, 31536000.)??,
+                            num(wh, 500.)??,
+                        )?),
+                    };
+                }
             }
         } else if sample.discharge.is_some() {
             sample.mode = Mode::Battery;
@@ -244,12 +258,27 @@ impl Recording {
                 return Err(Problem::TooLarge);
             }
             if let Some(prev) = history.back() {
+                if let Some(span) = s.sleep {
+                    if prev.mode != Mode::Battery
+                        || prev.capacity != s.capacity
+                        || !crate::sleep::matches_gap(s.at - prev.at, span.seconds)
+                        || prev
+                            .remaining
+                            .zip(s.remaining)
+                            .is_none_or(|(a, b)| a < b || a < span.wh)
+                    {
+                        return Err(Problem::Row(i + 2));
+                    }
+                }
                 if s.at < prev.at {
                     return Err(Problem::Row(i + 2));
                 }
                 // Older versions exported timestamps at whole-second precision.
                 // Keep the last reading for duplicate times, without inventing time.
                 if s.at == prev.at {
+                    if prev.sleep.is_some() {
+                        return Err(Problem::Row(i + 2));
+                    }
                     history.pop_back();
                 }
             }
@@ -321,6 +350,32 @@ mod tests {
         assert_eq!(r.selection, Series::Charge);
         assert_eq!(r.history[0].discharge, None);
         assert_eq!(r.history[0].charge, Some(15.));
+    }
+    #[test]
+    fn sleep_columns_validate_time_energy_and_boundaries() {
+        let mut h = History::new();
+        for (at, wh) in [(0., 42.), (1800., 41.7)] {
+            h.push_back(Sample {
+                stamp: "2026-12-28 16:58:21".into(),
+                at,
+                mode: Mode::Battery,
+                capacity: Some(60.),
+                remaining: Some(wh),
+                discharge: Some(10.),
+                ..Default::default()
+            });
+        }
+        h[1].sleep = crate::sleep::Estimate::checked(&h[1], 1800., 0.3);
+        let mut bytes = Vec::new();
+        csv(&h, &mut bytes).unwrap();
+        let text = String::from_utf8(bytes).unwrap();
+        let recording = Recording::parse(&text, String::new()).unwrap();
+        assert_eq!(recording.history[1].sleep, h[1].sleep);
+        assert!(recording.history[0].sleep.is_none());
+        for invalid in [";1200;0.3000", ";1800;43", ";1800;NaN", ";0;0", ";1800;"] {
+            let bad = text.replace(";1800.000000;0.3000", invalid);
+            assert!(Recording::parse(&bad, String::new()).is_err());
+        }
     }
     #[test]
     fn export_round_trip_preserves_subseconds_and_discards_apps() {

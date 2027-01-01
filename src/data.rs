@@ -279,6 +279,7 @@ impl Reference {
 }
 pub fn csv(h: &History, mut out: impl Write) -> io::Result<()> {
     let breaks = h.iter().any(|s| s.restart);
+    let sleep = h.iter().any(|s| s.sleep.is_some());
     let mut ids = std::collections::BTreeMap::new();
     for s in h {
         for d in &s.disks {
@@ -308,8 +309,9 @@ pub fn csv(h: &History, mut out: impl Write) -> io::Result<()> {
     }
     writeln!(
         out,
-        ";Mode;Charge_W;Full_Wh;Level_pct;GPU_W;Cycles;Design_Wh;Elapsed_s{}\r",
-        if breaks { ";Restart" } else { "" }
+        ";Mode;Charge_W;Full_Wh;Level_pct;GPU_W;Cycles;Design_Wh;Elapsed_s{}{}\r",
+        if breaks { ";Restart" } else { "" },
+        if sleep { ";Sleep_s;Sleep_Wh" } else { "" }
     )?;
     let val = |v: Metric| v.map(|n| format!("{n:.4}")).unwrap_or_default();
     for s in h {
@@ -326,9 +328,9 @@ pub fn csv(h: &History, mut out: impl Write) -> io::Result<()> {
                 write!(out, ";;;")?;
             }
         }
-        writeln!(
+        write!(
             out,
-            ";{:?};{};{};{};{};{};{};{:.6}{}\r",
+            ";{:?};{};{};{};{};{};{};{:.6}{}",
             s.mode,
             val(s.charge),
             val(s.capacity),
@@ -345,6 +347,14 @@ pub fn csv(h: &History, mut out: impl Write) -> io::Result<()> {
                 ";0"
             }
         )?;
+        if sleep {
+            if let Some(span) = s.sleep {
+                write!(out, ";{:.6};{:.4}", span.seconds, span.wh)?;
+            } else {
+                write!(out, ";;")?;
+            }
+        }
+        writeln!(out, "\r")?;
     }
     out.flush()
 }

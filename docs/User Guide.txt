@@ -113,7 +113,20 @@ battery footer lists reported cycles, full and design capacity.
 Click a point to inspect its time, CPU, GPU, chip power and source.
 Find peak selects the highest recorded sample for this range. If several
 samples tie, the latest wins. Clear selection returns to the summary.
-The graph leaves gaps where a measurement is unavailable.
+
+On the Battery draw graph, a violet band and a dashed line show an
+estimated sleep average. Click a band to see the duration and battery
+loss for the entire interval, even when only part of it is visible.
+For example, losing 0.30 Wh in half an hour gives an average of 0.60 W.
+
+The app uses the Windows Modern Standby report when available. It can
+also estimate the drop from the samples around a confirmed sleep gap
+longer than 16 seconds. This may include a few seconds of awake time.
+No measurable drop means that the battery reported no change.
+Charging, restarts and unconfirmed gaps have no sleep estimate.
+Estimates do not affect measured averages, energy, runtime or tests.
+When present, Sleep_s and Sleep_Wh in the CSV refer to the sleep
+interval ending at that row.
 
 Choose Open CSV to review a session from version 1.2 or 2.x.
 All fits the entire file. Other ranges end at the last saved sample.

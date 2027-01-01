@@ -1,4 +1,4 @@
-Laptop Power 2.7.1 | Third-party software
+Laptop Power 2.8.0 | Third-party software
 
 WebView2Loader.dll is the Microsoft Edge WebView2 loader supplied with
 webview2-com-sys. Microsoft Edge WebView2 SDK terms apply to this binary.

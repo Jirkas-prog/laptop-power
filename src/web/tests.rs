@@ -68,6 +68,14 @@ unsafe fn capture(name: &str) {
 fn hidden_dashboard() {
     let _sta = Apartment::enter();
     let mut app = App::new(true);
+    // Drop six minutes of synthetic data between battery readings.
+    // Saved test curves above must remain independent of sleep estimates.
+    app.prefs.range = 1;
+    app.history.drain(46..117);
+    for sample in app.history.iter_mut().take(46) {
+        sample.remaining = Some(45.672);
+    }
+    app.history[46].sleep = crate::sleep::Estimate::checked(&app.history[46], 360., 0.072);
     let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("tmp")
         .join(format!("lp-web-test-{}", std::process::id()));
@@ -83,8 +91,13 @@ fn hidden_dashboard() {
         check(document.documentElement.classList.contains('light')!==state.dark,'theme');
         if(page===10){
           check($$('.stat').length===4 && $('.chart path'),'cards');
+          if(state.data.points.some(p=>p[8])){
+            $('[data-a="stat:0"]').click();
+            check($('.sleep-band path') && $('.sleep-info').textContent.includes(unit(.72,'W')),'sleep overview');
+          }
           const btn=$('[data-a="stat:3"]');
           btn.focus();btn.click();
+          check(!$('.sleep-band')&&!$('.sleep-info'),'no sleep in chip');
           check($('.trackhead h2').textContent.includes(state.data.metrics[2]),'metric');
           check(document.activeElement===btn,'focus');
           $('.search').click();
@@ -102,6 +115,13 @@ fn hidden_dashboard() {
           check(!$('.chart'),'collapse');
         }
         if(page===11){
+          check($$('.sleep-band').length===1 && $('.sleep-info').textContent.includes('6 min'),'sleep interval');
+          const band=$('.sleep-band rect'), box=band.getBoundingClientRect();
+          const opts={bubbles:true,clientX:box.left+box.width/2};
+          band.dispatchEvent(new MouseEvent('click',opts));
+          check(pin && !$('.vline').hidden && $('.vline').textContent.includes(unit(.72,'W')),'sleep pin');
+          $('[data-a="peak"]').click();
+          check(!pin,'clear interval');
           $('[data-a="peak"]').click();
           check(pin&&!$('.vline').hidden,'peak');
           $('[data-a="peak"]').click();
@@ -170,7 +190,8 @@ fn hidden_dashboard() {
                         assert_eq!(got[0], "20");
                     }
                     if std::env::var_os("LP_CAPTURE").is_some()
-                        && ((width == 824 && matches!(page, HOME | TESTS | SETTINGS))
+                        && ((width == 824 && matches!(page, HOME | CHART | TESTS | SETTINGS))
+                            || (page == CHART && lang == Lang::Cs && matches!(width, 375 | 1040))
                             || (page == HOME && lang == Lang::Cs && matches!(width, 480 | 1440)))
                     {
                         let start = Instant::now();

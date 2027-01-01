@@ -185,6 +185,31 @@ mod tests {
     }
 
     #[test]
+    fn sleep_survives_retention_reopen_and_csv_without_fake_samples() {
+        let dir = test_dir();
+        let (mut writer, _) = Journal::open(&dir, 0., 0.).unwrap();
+        let mut start = sample(10.);
+        start.capacity = Some(60.);
+        writer.observe(&mut start, 10.);
+        let mut end = sample(28810.);
+        end.capacity = Some(60.);
+        end.remaining = Some(40.);
+        end.sleep = crate::sleep::Estimate::checked(&end, 28800., 4.);
+        writer.observe(&mut end, 28810.);
+        drop(writer);
+        let (db, history) = Journal::open(&dir, 0., 28812.).unwrap();
+        assert_eq!(history.len(), 1);
+        assert_eq!(history[0].sleep.unwrap().watts(), 0.5);
+        let path = dir.join("session.csv");
+        csv(&history, fs::File::create(&path).unwrap()).unwrap();
+        let file = Recording::open(&path).unwrap();
+        assert_eq!(file.history[0].sleep, end.sleep);
+        assert_eq!(file.history[0].discharge, Some(9.));
+        drop(db);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn flush_reboot_and_csv_preserve_discontinuities() {
         let dir = test_dir();
         let (mut writer, empty) = Journal::open(&dir, 900., 1000.).unwrap();

@@ -676,6 +676,42 @@ impl Frame {
         );
     }
 
+    // Keep estimates in a separate layer even in the native fallback view.
+    fn sleep_lines(&mut self, history: &History, seconds: f64, rect: Area, top: f64, l: Lang) {
+        let [x, y, w, h] = rect;
+        let Some(last) = history.back() else { return };
+        let color = if self.p.dark { 0xb298ff } else { 0x7650c5 };
+        let mut latest = None;
+        for sample in history
+            .iter()
+            .rev()
+            .take_while(|s| last.at - s.at < seconds)
+        {
+            let Some(span) = sample.sleep else { continue };
+            latest.get_or_insert(span);
+            let end = last.at - sample.at;
+            let pos = |delta: f64| x + w - ((delta / seconds).min(1.) * w as f64).round() as i32;
+            let level = y + h - ((span.watts() / top * h as f64).round() as i32).max(1);
+            let right = pos(end);
+            for left in (pos(end + span.seconds)..right).step_by(9) {
+                self.fill([left, level, (right - left).min(6), 2], 0, color);
+            }
+        }
+        if let Some(span) = latest {
+            let text = if span.wh == 0. {
+                l.t("Spánek · bez úbytku", "Sleep · no drop").into()
+            } else {
+                format!(
+                    "{} ≈ {}",
+                    l.t("Spánek", "Sleep"),
+                    l.unit(Some(span.watts()), 2, "W")
+                )
+            };
+            self.fill([x + 3, y + 1, 158, 21], 4, self.p.card);
+            self.label([x + 9, y + 1, 150, 21], text, 12, 600, color);
+        }
+    }
+
     fn chart(&mut self, e: &App) {
         let l = e.prefs.lang;
         let p = self.p;
@@ -724,7 +760,8 @@ impl Frame {
                 Style::Choice(e.chart_range() == i),
             );
         }
-        let top = (stat.peak.unwrap_or(1.) / 4.).ceil().max(1.) * 4.;
+        let peak = peak_with_sleep(h, metric, seconds, stat.peak);
+        let top = (peak.unwrap_or(1.) / 4.).ceil().max(1.) * 4.;
         for i in 0..=4 {
             let y = 179 + i * 46;
             self.right(
@@ -786,6 +823,9 @@ impl Frame {
             self.fill([x - 4, y - 4, 9, 9], 5, color);
         }
         self.items.push(Item::Line(line, color));
+        if metric == Series::Draw {
+            self.sleep_lines(h, seconds, [107, 179, 700, 184], top, l);
+        }
         let pin = e.pin.and_then(|at| {
             h.iter()
                 .find(|r| r.at == at && s.at - at <= seconds && metric.read(r).is_some())
@@ -817,7 +857,7 @@ impl Frame {
                 0xffffff,
             );
         }
-        if stat.peak.is_none() {
+        if peak.is_none() {
             self.fill([212, 248, 492, 44], 9, p.tint);
             self.label(
                 [232, 248, 461, 44],
@@ -1767,6 +1807,20 @@ pub fn commands(e: &App) -> Vec<(String, u32)> {
     }
     list
 }
+fn peak_with_sleep(history: &History, metric: Series, seconds: f64, peak: Metric) -> Metric {
+    if metric != Series::Draw {
+        return peak;
+    }
+    let end = history.back()?.at;
+    history
+        .iter()
+        .rev()
+        .take_while(|s| end - s.at < seconds)
+        .filter_map(|s| s.sleep.map(|span| span.watts()))
+        .chain(peak)
+        .reduce(f64::max)
+}
+
 impl Frame {
     // Limit home page plots to the visible interval. Break the line on resume or missing samples.
     fn plot(
@@ -1788,6 +1842,11 @@ impl Frame {
                 .take_while(|s| last - s.at <= seconds)
         };
         let max = recent().filter_map(|s| series.read(s)).reduce(f64::max);
+        let max = if axes {
+            peak_with_sleep(&e.history, series, seconds, max)
+        } else {
+            max
+        };
         if max.is_none() {
             if axes {
                 self.label(
@@ -1866,6 +1925,9 @@ impl Frame {
         }
         if !points.is_empty() {
             draw(&mut points);
+        }
+        if axes && series == Series::Draw {
+            self.sleep_lines(&e.history, seconds, rect, top, l);
         }
     }
 }

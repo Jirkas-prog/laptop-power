@@ -2,15 +2,15 @@
 
 # Laptop Power
 
-**[Download for Windows x64](https://github.com/Jirkas-prog/laptop-power/releases/download/v2.7.1/LaptopPower-2.7.1-x64.msi)** · [Release notes](https://github.com/Jirkas-prog/laptop-power/releases/tag/v2.7.1) · [SHA-256](https://github.com/Jirkas-prog/laptop-power/releases/download/v2.7.1/LaptopPower-2.7.1-x64.msi.sha256) · [Jirka Hub](https://github.com/Jirkas-prog/jirka-store#readme)
+**[Download for Windows x64](https://github.com/Jirkas-prog/laptop-power/releases/download/v2.8.0/LaptopPower-2.8.0-x64.msi)** · [Release notes](https://github.com/Jirkas-prog/laptop-power/releases/tag/v2.8.0) · [SHA-256](https://github.com/Jirkas-prog/laptop-power/releases/download/v2.8.0/LaptopPower-2.8.0-x64.msi.sha256) · [Jirka Hub](https://github.com/Jirkas-prog/jirka-store#readme)
 
 In [Jirka Hub](https://github.com/Jirkas-prog/jirka-store), select **Install** or **Update** on the Laptop Power card. The dashboard uses the Microsoft Edge WebView2 Runtime.
 
 **A native Windows monitor for battery life, chip power and SSD activity.**
 
-Rust · Windows x64 · Czech and English · Published version 2.7.1
+Rust · Windows x64 · Czech and English · Published version 2.8.0
 
-**2.7.1** · The dashboard now keeps native fallback controls out of the web view when you change displays, minimize the window or reopen it from the notification area.
+**2.8.0** · Battery draw charts now show sleep estimates as violet dashed lines. Select an interval to see the average power, duration and battery loss. CSV exports retain this information.
 
 ## Windows dashboard
 
@@ -42,7 +42,7 @@ The new interface uses the same sampling schedule.
 
 ## Get started
 
-1. Open `LaptopPower-2.7.1-x64.msi`.
+1. Open `LaptopPower-2.8.0-x64.msi`.
 2. Launch **Spotřeba notebooku** from Start or the desktop. Both shortcuts keep the original Czech name.
 3. For English, select the last tab and choose **English**. Your language, appearance, sampling interval and preferred chart range are saved locally.
 4. To measure whole-laptop battery draw, disconnect the charger. After 30 seconds the overview estimates remaining time using the recent mean.
@@ -109,6 +109,16 @@ Pick battery draw, charging power, chip power, CPU or GPU utilization, or a driv
 - **Energy** is the integral of a power series in watt-hours. The selected series determines what the energy represents.
 - **Observed** counts the time supported by readings. Missing values and gaps longer than 16 seconds interrupt integration.
 - **Cycles**, **full capacity** and **design capacity** come from Windows when available.
+
+### Read sleep estimates
+
+On **Overview** or **History**, select **Battery draw**. A violet band marks a sleep interval. The dashed line shows the estimated average for that interval. Click the band to pin its estimate. The row below the chart shows the duration and energy loss for the whole interval, even if the current range shows only part of it.
+
+Laptop Power checks for a recent Windows Modern Standby report after a sampling gap on battery. When Windows reports actual sleep, its battery loss in Wh divided by sleep time in hours gives the average in W. If that report is unavailable, the monitor can use the two readings around a sleep confirmed by system clocks or suspend and resume notifications. The second method can include a few seconds of awake time. A battery with coarse reporting may show no measurable drop.
+
+Sleep estimates stay separate from measured averages, observed energy, runtime predictions, test results and component power. Restarts, charging and unconfirmed interruptions leave gaps. CSV exports containing sleep estimates include **Sleep_s** and **Sleep_Wh** on the first reading after each sleep.
+
+![Sleep estimate on the battery draw chart using synthetic readings](docs/sleep.png)
 
 ### Pick up after a restart
 
@@ -198,7 +208,7 @@ The last three directories stay outside Git. No network service or driver instal
 The MSI installs for the current Windows user. The installer and application are unsigned. Windows may show an unknown publisher warning. Download both files from this release and compare the checksum before running the installer. In PowerShell, open the folder containing the two files and run the following command.
 
 ```powershell
-$msi = 'LaptopPower-2.7.1-x64.msi'
+$msi = 'LaptopPower-2.8.0-x64.msi'
 $expected = (Get-Content -LiteralPath "$msi.sha256" -Raw).Split(' ')[0]
 if ((Get-FileHash -LiteralPath $msi -Algorithm SHA256).Hash -ne $expected) {
     throw 'The downloaded file differs from the release.'

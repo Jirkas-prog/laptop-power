@@ -75,6 +75,11 @@ fn points(h: &History, seconds: f64, metric: Series, home: bool) -> Value {
                 json!(s.mode),
             ]);
         }
+        if metric == Series::Draw {
+            if let Some(span) = s.sleep {
+                row.push(json!({"seconds":span.seconds, "wh":span.wh, "watts":span.watts()}));
+            }
+        }
         result.push(Value::Array(row));
     }
     Value::Array(result)

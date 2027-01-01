@@ -41,6 +41,7 @@ const RELOAD: u32 = 54;
 const RECREATE_TRAY: u32 = 55;
 const CLOSE: u32 = 56;
 const TRAY_RETRY: usize = 57;
+const WAKE: u32 = 181;
 type Journal = Arc<Mutex<crate::history::Journal>>;
 thread_local! {
     static JOURNAL: RefCell<Option<Journal>> = const { RefCell::new(None) };
@@ -75,7 +76,13 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
         }
         WM_ENDSESSION if wp != 0 => flush_readings(),
         WM_POWERBROADCAST if wp == PBT_APMSUSPEND as usize => {
+            crate::sleep::suspended();
             flush_readings();
+            return 1;
+        }
+        WM_POWERBROADCAST if wp == PBT_APMRESUMEAUTOMATIC as usize => {
+            crate::sleep::resumed();
+            send(WAKE);
             return 1;
         }
         WM_LBUTTONDOWN if web::fallback_active() => {
@@ -215,6 +222,7 @@ impl Worker {
             // Dropping the sender also signals early returns and sensor errors.
             let _done = done;
             let mut sensors = Sensors::new();
+            let mut sleep = crate::sleep::Tracker::default();
             let Ok((mut seconds, mut active, _)) = input.recv() else {
                 return;
             };
@@ -240,6 +248,7 @@ impl Worker {
                 immediate = false;
                 last = Instant::now();
                 let mut sample = sensors.sample(active);
+                sleep.observe(&mut sample);
                 let failed = !isolated
                     && journal.as_ref().is_none_or(|journal| {
                         let Ok(mut log) = journal.lock() else {
@@ -681,6 +690,12 @@ unsafe fn events(hwnd: HWND, e: &mut App, native_demo: bool) {
         match id {
             0 => continue,
             DATA => (),
+            WAKE => {
+                if now() - e.last().at > GAP {
+                    schedule(e, true);
+                }
+                continue;
+            }
             POLL => {
                 let Some(pipe) = &mut e.pipe else {
                     continue;

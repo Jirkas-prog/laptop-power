@@ -6,6 +6,7 @@ mod history;
 mod recording;
 mod sensors;
 mod shell;
+mod sleep;
 mod ssd;
 mod storage;
 mod trace;
@@ -138,10 +139,11 @@ impl App {
             .unwrap_or(self.prefs.range)
     }
     fn chart_seconds(&self) -> f64 {
-        RANGES
-            .get(self.chart_range())
-            .copied()
-            .unwrap_or_else(|| self.chart_last().at.max(1.0))
+        RANGES.get(self.chart_range()).copied().unwrap_or_else(|| {
+            let sleep = self.chart_history().front().and_then(|s| s.sleep);
+            (self.chart_last().at + sleep.map_or(0., |s| s.seconds.min(RANGES[3])))
+                .clamp(1., RANGES[3] + GAP)
+        })
     }
     fn chart_metric(&mut self, series: Series) {
         self.pin = None;

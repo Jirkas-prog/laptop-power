@@ -114,26 +114,57 @@ function spark(id,values,color,rows=[],scale=null) {
   });
   cut();
   const guides=big?[0,50,100,150,200].map(y=>`<path d="M0 ${y}H960" stroke="var(--line)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-dasharray="4 4"/>`).join(''):'';
+  const sleepBands=big?scale.sleeps.map(s=>{
+    const left=960*s.left, right=960*s.right;
+    return `<g class="sleep-band" fill="var(--violet)">
+      <rect x="${left}" y="0" width="${right-left}" height="200" opacity=".085"/>
+      <path d="M${left} ${Math.min(198,y(s.watts))}H${right}" stroke="var(--violet)" stroke-width="2.25" stroke-dasharray="6 4" vector-effect="non-scaling-stroke"/>
+    </g>`;
+  }).join(''):'';
   return `<svg class="spark" preserveAspectRatio="none" viewBox="0 0 960 200" style="color:${color}" aria-hidden="true">
     <defs><linearGradient id="${id}" x2="0" y2="1"><stop stop-color="currentColor" stop-opacity=".33"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs>
-    ${guides}<path fill="url(#${id})" d="${fill}"/><path fill="none" d="${line}" stroke="currentColor" vector-effect="non-scaling-stroke" stroke-width="${big?2.45:1.55}" stroke-linejoin="round" stroke-linecap="round"/>${dots}</svg>`;
+    ${guides}${sleepBands}<path fill="url(#${id})" d="${fill}"/><path fill="none" d="${line}" stroke="currentColor" vector-effect="non-scaling-stroke" stroke-width="${big?2.45:1.55}" stroke-linejoin="round" stroke-linecap="round"/>${dots}</svg>`;
+}
+function sleepPower(s) {
+  if(!s.wh) return t('Bez měřitelného úbytku','No measurable drop');
+  return s.watts<.005 ? t('< 0,01 W','< 0.01 W') : '≈ '+unit(s.watts,'W');
+}
+function sleepInfo(s,last) {
+  const minutes=Math.floor(s.seconds/60), hours=Math.floor(minutes/60);
+  const elapsed=hours?hours+' h '+minutes%60+' min':minutes?minutes+' min':unit(s.seconds,'s',0);
+  const label=last?t('Poslední spánek','Last sleep'):t('Spánek','Sleep');
+  return `<div class="sleep-info">${icon('moon')}<strong>${label} · ${t('odhad','estimate')}</strong>
+    <b>${esc(sleepPower(s))}</b><span>${elapsed} · ${unit(s.wh,'Wh',3)}</span></div>`;
 }
 function graph(d,label,u,color,values) {
   const ranges=['3 min','15 min',t('1 hod','1 h'),t('6 hod','6 h')];
   if(state.page===11 && state.file) ranges.push(t('Celý záznam','Full recording'));
   const rows=d.points, seconds=Math.max(1,d.seconds);
-  const max=values.reduce((a,b)=>valid(b)?Math.max(a,b):a,0);
+  const sleeps=[];
+  // Only the battery draw series has an interval estimate. The overview
+  // also reuses these rows to plot other metrics, including chip power.
+  if(state.page===11 || (state.page===10 && metric===0)) {
+    for(const row of rows) {
+      const span=row[8];
+      if(!span || row[0]<=-seconds) continue;
+      const right=1+row[0]/seconds;
+      sleeps.push({...span,key:'sleep:'+row[1],right,left:Math.max(0,right-span.seconds/seconds)});
+    }
+  }
+  const selected=sleeps.find(s=>s.key===pin);
+  const max=values.reduce((a,b)=>valid(b)?Math.max(a,b):a,sleeps.reduce((m,s)=>Math.max(m,s.watts),0));
   const step=[.01,.02,.05,.1,.2,.25,.5,1,2,2.5,5,10,15,20,25,50,100,250,500,1000,2500].find(v=>v*4>=max*1.04) || Math.ceil(max/4);
   const top=u==='%' ? 100 : step*4;
   const ticks=[4,3,2,1,0].map(n=>Number((top*n/4).toFixed(2)).toString().replace('.',t(',','.')));
   const end=Date.parse((rows.at(-1)?.[1]||'').replace(' ','T')+'Z');
   const at=f=>d.elapsedAxis?duration(seconds*f):valid(end)?new Date(end-seconds*1000*(1-f)).toISOString().slice(11,seconds<=180?19:16):'—';
-  plot={rows,values,u,seconds};
+  plot={rows,values,u,seconds,sleeps};
   return block(`<div class="trackhead"><h2>${label} <small> · ${u}</small></h2>${d.elapsedAxis?I('collapse',t('Zavřít','Close'),'x','ghost'):seg('range',ranges,d.range)}</div>
   <div class="chart" role="img" aria-label="${label}">
-  ${spark('history',values,color,rows,{top,seconds})}<div class="yt">${ticks.map(n=>`<span>${n}</span>`).join('')}</div>
+  ${spark('history',values,color,rows,{top,seconds,sleeps})}<div class="yt">${ticks.map(n=>`<span>${n}</span>`).join('')}</div>
   <div class="ticks">${[0,.25,.5,.75,1].map(f=>`<span>${at(f)}</span>`).join('')}</div>
-  <div class="vline" hidden><span></span></div>${values.some(valid)?'':empty(t('Zatím bez údajů','No readings yet'))}</div>`);
+  <div class="vline" hidden><span></span></div>${values.some(valid)||sleeps.length?'':empty(t('Zatím bez údajů','No readings yet'))}</div>
+  ${sleeps.length?sleepInfo(selected??sleeps.at(-1),!selected && sleeps.length>1):''}`);
 }
 function row(name,value,c='var(--brand)',detail=unit(value,'%',1)) {
   return `<div class="breakdown"><div class="meterlabel"><span>${name}</span><b>${detail}</b></div>${meter(clamp(value||0,0,100),c)}</div>`;
@@ -174,11 +205,12 @@ function historyPage(d) {
   const controls=(state.file?B(58,t('Živá data','Live readings'),'pulse'):'')+
     (state.previous?B(69,t('Předchozí relace','Previous session'),'undo'):'');
   const selected=d.points.find(p=>p[1]===pin);
-  if(!selected) pin=null;
+  const pinnedSleep=pin && d.points.some(p=>p[8] && p[0]>-d.seconds && 'sleep:'+p[1]===pin);
+  if(!selected && !pinnedSleep) pin=null;
   const source={Ac:t('Ze sítě','Plugged in'),Charging:t('Nabíjení','Charging'),Battery:t('Na baterii','On battery'),Unknown:'—'};
   const detail=selected?info('pin',esc(selected[1])+' · '+unit(selected[3],d.unit)+' · '+source[selected[7]]+
     ' · CPU '+unit(selected[4],'%',1)+' · GPU '+unit(selected[5],'%',1)+' · '+t('Čip ','Chip ')+unit(selected[6],'W')):'';
-  const peak=valid(d.peak)?B('peak',selected?t('Zrušit výběr','Clear selection'):t('Najít maximum','Find peak'),selected?'x':'pin'):'';
+  const peak=valid(d.peak)||pin?B('peak',pin?t('Zrušit výběr','Clear selection'):t('Najít maximum','Find peak'),pin?'x':'pin'):'';
   const summary=[
     [t('Průměr','Average'),d.mean],[t('Minimum','Minimum'),d.low],[t('Maximum','Maximum'),d.peak],[t('Doba měření','Observed'),unit(d.elapsed,'s',0)]
   ].map(([label,v])=>sub(label,typeof v==='string'?v:unit(v,d.unit))).join('')+(d.unit==='W'?sub(t('Energie','Energy'),unit(d.energy,'Wh',3)):'');
@@ -320,20 +352,25 @@ let pointer=null;
 function locate(stamp) {
   const cursor=$('.vline');
   if(!cursor || !plot) return;
-  const {rows,values,u,seconds}=plot;
+  const {rows,values,u,seconds,sleeps}=plot;
+  const sleep=stamp && sleeps.find(s=>s.key===stamp);
   const i=stamp?rows.findIndex(r=>r[1]===stamp):-1;
-  cursor.hidden=i<0;
-  if(i<0) return;
-  const x=1+rows[i][0]/seconds;
+  cursor.hidden=i<0 && !sleep;
+  if(cursor.hidden) return;
+  const x=sleep?(sleep.left+sleep.right)/2:1+rows[i][0]/seconds;
   cursor.style.left=`calc(39px + (100% - 44px) * ${x})`;
-  cursor.firstChild.textContent=(state.page===61?stamp.slice(0,8):stamp.slice(11))+' · '+unit(values[i],u);
-  cursor.firstChild.style.transform=`translateX(${x<.18?0:x>.82?-100:-50}%)`;
+  cursor.firstChild.textContent=sleep?t('Spánek','Sleep')+' · '+sleepPower(sleep):
+    (state.page===61?stamp.slice(0,8):stamp.slice(11))+' · '+unit(values[i],u);
+  cursor.firstChild.style.transform=`translateX(${-100*x}%)`;
 }
 function hover(event) {
   const svg=$('.chart svg');
   if(!svg||!plot||!event.target.closest('.chart')) { pointer=null; if(!pin && $('.vline')) $('.vline').hidden=true; return; }
   const r=svg.getBoundingClientRect(), {seconds,rows}=plot;
-  const at=seconds*((event.clientX-r.left)/r.width-1);
+  const pos=(event.clientX-r.left)/r.width;
+  const sleep=plot.sleeps.find(s=>pos>s.left && pos<s.right);
+  if(sleep){ pointer=sleep.key; locate(pin??pointer); return; }
+  const at=seconds*(pos-1);
   let low=0,high=rows.length;
   while(low<high) {const mid=(low+high)>>1; if(rows[mid][0]<at) low=mid+1; else high=mid;}
   if(low>0 && (low===rows.length || at-rows[low-1][0]<rows[low][0]-at)) low--;
@@ -342,7 +379,7 @@ function hover(event) {
 }
 document.addEventListener('pointermove',hover);
 document.addEventListener('click',e=>{
-  if(e.target.closest('.chart')) { hover(e); pin=pin?null:pointer; if(state.page===11) render(state); else locate(pin??pointer); return; }
+  if(e.target.closest('.chart')) { hover(e); pin=pin?null:pointer; render(state); return; }
   const button=e.target.closest('[data-a]');
   if(!button) return;
   const [action,index]=button.dataset.a.split(':'), i=Number(index);
