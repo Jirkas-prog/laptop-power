@@ -8,12 +8,12 @@
       "description": "Porovnej průběh dvou testů spotřeby, prohlédni si až šest hodin měření a exportuj data do CSV. Windows x64.",
       "descriptionEn": "Compare two power tests with their recorded curves, explore six hours of readings and export measurements to CSV. Windows x64.",
       "category": "pc",
-      "version": "2.7.0",
+      "version": "2.7.1",
       "kind": "link",
       "repository": "https://github.com/Jirkas-prog/laptop-power",
-      "url": "https://github.com/Jirkas-prog/laptop-power/releases/download/v2.7.0/LaptopPower-2.7.0-x64.msi",
-      "sha256": "728a253f743d496364f0f4cd5318b99fa764a8f3e5d851537fd10be4df89ba85",
-      "installUrl": "https://github.com/Jirkas-prog/laptop-power/releases/tag/v2.7.0",
+      "url": "https://github.com/Jirkas-prog/laptop-power/releases/download/v2.7.1/LaptopPower-2.7.1-x64.msi",
+      "sha256": "e643f21b6c4711488e800396eddac4e582d28570da9e876152cb6e04bc537493",
+      "installUrl": "https://github.com/Jirkas-prog/laptop-power/releases/tag/v2.7.1",
       "iconUrl": "https://raw.githubusercontent.com/Jirkas-prog/laptop-power/main/store/laptop-power/icon.png",
       "screenshotUrl": "https://raw.githubusercontent.com/Jirkas-prog/laptop-power/main/store/laptop-power/preview.jpg"
     }
